@@ -130,10 +130,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    if (payloadResult.ok === true) {
-      await notifyJob(current, jobId, threadId, payloadResult).catch(() => null);
-    } else if (finished) {
-      await notifyJob(current, jobId, threadId, payloadResult).catch(() => null);
+    if (payloadResult.ok === true || finished) {
+      await notifyJob(current, jobId, threadId, payloadResult, String(payload.person_id || "")).catch(() => null);
     }
 
     return Response.json({ ok: true, status }, { headers: noStoreHeaders() });
@@ -143,9 +141,7 @@ export async function POST(request: NextRequest) {
 }
 
 /** The completion notice is a normal notification, so it also lands in the bell. */
-async function notifyJob(current: { context: Record<string, unknown> }, jobId: string, threadId: string, result: Record<string, unknown>) {
-  const person = (current.context.person || {}) as Record<string, unknown>;
-  const personId = String(person.person_id || person.staff_id || "");
+async function notifyJob(current: { context: Record<string, unknown> }, jobId: string, threadId: string, result: Record<string, unknown>, personId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(personId)) return;
   const ok = result.ok === true;
   const text = String(result.text || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
@@ -170,5 +166,5 @@ async function failJob(current: CurrentSession, jobId: string, threadId: string,
     p_status: "error",
     p_result: result,
   }).catch(() => null);
-  await notifyJob(current, jobId, threadId, result).catch(() => null);
+  await notifyJob(current, jobId, threadId, result, "").catch(() => null);
 }

@@ -3044,6 +3044,8 @@ export async function POST(request: NextRequest) {
       }
       const jobId = randomUUID();
       const threadId = typeof body.thread_id === "string" ? body.thread_id.slice(0, 80) : "";
+      const sessionPerson = (current.context.person || {}) as Record<string, unknown>;
+      const personId = String(sessionPerson.person_id || sessionPerson.staff_id || "");
       // The whole turn is written down before anything runs, so a killed
       // function can be restarted from the same request. The worker route is
       // kicked here and again by the cron if this one never lands.
@@ -3051,7 +3053,7 @@ export async function POST(request: NextRequest) {
         p_session_id: current.id,
         p_session_secret: current.secret,
         p_job_id: jobId,
-        p_payload: { messages, settings: { url: settings.url, model: settings.model, effort: settings.effort, key: settings.key }, test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret },
+        p_payload: { messages, settings: { url: settings.url, model: settings.model, effort: settings.effort, key: settings.key }, test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret, person_id: personId },
         p_thread_id: threadId || null,
       });
       if (!created?.ok) {
