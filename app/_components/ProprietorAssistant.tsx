@@ -1583,8 +1583,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               {detail.class_label && <><dt>Class</dt><dd>{detail.class_label}</dd></>}
               {detail.subject && <><dt>Subject</dt><dd>{detail.subject}</dd></>}
               {detail.session && <><dt>Session</dt><dd>{detail.term ? `${detail.term} · ${detail.session}` : detail.session}</dd></>}
-              <dt>{detail.learners.length === 1 ? "Learner" : "Learners"}</dt>
-              <dd>{detail.learners.length ? detail.learners.map((entry) => entry.name).join(", ") : "—"}</dd>
+              {!!detail.learners.length && <><dt>{detail.learners.length === 1 ? "Learner" : "Learners"}</dt>
+              <dd>{detail.learners.map((entry) => entry.name).join(", ")}</dd></>}
             </dl>
             {detail.changes.length > 0 && <div className="assistantNoticeChanges">
               <h4>What was recorded</h4>
