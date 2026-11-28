@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { callPrivilegedRpc, noStoreHeaders, resultErrorResponse } from "../../../identity/_lib";
 import { currentSession } from "../../engine";
 
