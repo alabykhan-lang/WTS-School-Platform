@@ -233,6 +233,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraToken = useRef(0);
+  const cameraPermission = useRef<PermissionState | "unknown">("unknown");
 
   const [busy, setBusy] = useState(false);
   const [busyThread, setBusyThread] = useState("");
@@ -358,6 +359,25 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     });
   }, [camera]);
   useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
+  // The camera permission is read ahead of the tap, so the Take photo decision
+  // below is synchronous: a promise-then click can lose Android's activation.
+  useEffect(() => {
+    const refresh = () => {
+      if (!navigator.permissions?.query) return;
+      void navigator.permissions.query({ name: "camera" as PermissionName }).then((status) => {
+        cameraPermission.current = status.state;
+        status.onchange = () => { cameraPermission.current = status.state; };
+      }).catch(() => { /* keep the last state */ });
+    };
+    refresh();
+    const onVisible = () => { if (!document.hidden) refresh(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   // The page worker shows the "answer ready" notice, also from the background.
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -788,18 +808,15 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   function openCamera() {
     setAttachMenu(false);
     const native = () => cameraRef.current?.click();
-    // A browser that has camera blocked would make the in-page view fail every
-    // time, so it goes straight to the phone camera app; a prompt or an
-    // allowed camera opens the page's own view instead.
-    if (!navigator.mediaDevices?.getUserMedia || !navigator.permissions?.query) { native(); return; }
-    void navigator.permissions.query({ name: "camera" as PermissionName }).then((status) => {
-      if (status.state === "denied") { native(); return; }
-      setCameraError("");
-      setCameraReady(false);
-      setCamera("starting");
-      const token = ++cameraToken.current;
-      void startCamera(token);
-    }).catch(native);
+    // Decide from the cached permission, inside the tap. The in-page view would
+    // only fail when the site is blocked, so a blocked site goes to the phone
+    // camera app directly; prompt, granted, or not yet known opens the view.
+    if (!navigator.mediaDevices?.getUserMedia || cameraPermission.current === "denied") { native(); return; }
+    setCameraError("");
+    setCameraReady(false);
+    setCamera("starting");
+    const token = ++cameraToken.current;
+    void startCamera(token);
   }
 
   async function startCamera(token: number) {
