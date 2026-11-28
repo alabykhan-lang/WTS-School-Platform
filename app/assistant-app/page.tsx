@@ -6,28 +6,81 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const APK = "/downloads/WTS-Proprietor-Assistant-v1.1.0.apk";
+const APK = "/downloads/WTS-Proprietor-Assistant-v1.2.0.apk";
+
+const page = { maxWidth: 620, margin: "0 auto", padding: "28px 20px 64px", lineHeight: 1.6 } as const;
+const warn = { border: "2px solid #b3261e", background: "#fdf0ef", color: "#7d1d18", borderRadius: 12, padding: "14px 16px", margin: "0 0 20px" } as const;
+const button = { display: "block", textAlign: "center", background: "#0f7c5c", color: "#fff", padding: "15px 18px", borderRadius: 12, fontWeight: 700, textDecoration: "none", margin: "14px 0 22px" } as const;
+const step = { margin: "0 0 12px", color: "#33415c" } as const;
+const link = { color: "#0f5f46", fontWeight: 600 } as const;
 
 export default function AssistantAppPage() {
-  return <main style={{ maxWidth: 620, margin: "0 auto", padding: "28px 20px 64px", lineHeight: 1.6 }}>
+  return <main style={page}>
+    <style>{`
+      .gate { display: none; }
+      .gate-label:has(#removed:checked) ~ .gate { display: block; }
+      .gate-label { display: flex; gap: 10px; align-items: flex-start; background: #f2fbf6; border: 1px solid #b9dfcd; border-radius: 12px; padding: 12px 14px; font-weight: 600; color: #175c42; cursor: pointer; }
+      .gate-label input { margin-top: 3px; width: 20px; height: 20px; flex: none; }
+      .waiting { color: #6b7a72; font-size: 14px; margin: 10px 0 0; }
+      .gate-label:has(#removed:checked) ~ .waiting { display: none; }
+    `}</style>
+
     <p style={{ letterSpacing: ".14em", fontSize: 12, fontWeight: 700, color: "#0f7c5c", margin: 0 }}>WAY TO SUCCESS</p>
     <h1 style={{ fontSize: 30, lineHeight: 1.2, color: "#071d3b", margin: "8px 0 12px" }}>Proprietor Assistant app</h1>
-    <p style={{ margin: "0 0 22px", color: "#33415c" }}>
-      Install the assistant on the phone. School notices then arrive from the app and open the app at that notice, not a browser tab.
+    <p style={{ margin: "0 0 20px", color: "#33415c" }}>
+      Version 1.2.0. Install the assistant on the phone. School notices then arrive from the app and open the app at that notice, not a browser tab.
     </p>
-    <a href={APK} download style={{
-      display: "block", textAlign: "center", background: "#0f7c5c", color: "#fff",
-      padding: "14px 18px", borderRadius: 12, fontWeight: 700, textDecoration: "none", marginBottom: 24,
-    }}>Download the app (Android)</a>
-    <ol style={{ paddingLeft: 22, color: "#33415c" }}>
-      <li>If the old assistant app is on the phone, uninstall it first — this build is signed with the school&apos;s own app key.</li>
-      <li>Download the file above and open it. Allow installs from this source when Android asks.</li>
-      <li>Open <strong>WTS Proprietor Assistant</strong> and sign in as usual.</li>
-      <li>Tap <strong>Allow notifications</strong> when the app asks, once.</li>
-    </ol>
-    <p style={{ marginTop: 22, color: "#5b6880", fontSize: 14 }}>
-      The app opens the same private assistant. The bell and the notice details work exactly as before, and a notice tapped from the phone&apos;s
-      notification shade opens that notice inside the app.
+
+    <div style={warn}>
+      <strong>The old assistant app must be removed first.</strong>
+      <p style={{ margin: "8px 0 0" }}>
+        The old app was signed with a test key. Android cannot update over it, so the new file fails with “App not installed” while it is there.
+        If you tap the old icon afterwards, it closes straight away.
+      </p>
+    </div>
+
+    <h2 style={{ fontSize: 19, color: "#071d3b", margin: "0 0 10px" }}>Step 1 — remove the old app</h2>
+    <p style={step}>Phone <strong>Settings → Apps → WTS Proprietor Assistant → Uninstall</strong>. If you do not see it there, it is already gone.</p>
+
+    <label className="gate-label" htmlFor="removed">
+      <input id="removed" type="checkbox" />
+      <span>I have removed the old assistant app</span>
+    </label>
+    <p className="waiting">Tick the box to show the download.</p>
+
+    <div className="gate">
+      <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>Step 2 — install the new app</h2>
+      <a href={APK} download style={button}>Download version 1.2.0 (Android)</a>
+      <p style={step}>Open the downloaded file. When Android asks, allow installs from this source.</p>
+      <p style={step}>
+        <strong>If the phone is a Samsung and the install is blocked</strong>, it is one of the two below:
+      </p>
+      <ol style={{ paddingLeft: 22, color: "#33415c" }}>
+        <li style={{ marginBottom: 10 }}>
+          <strong>Auto Blocker:</strong> Settings → Security and privacy → Auto Blocker → turn it off (or tap “Allow” on the blocked screen), then install again.
+        </li>
+        <li>
+          <strong>Play Protect:</strong> on the “Scan app for security threats” box tap <strong>More details → Install anyway</strong>. The app is signed by the school, not by Play.
+        </li>
+      </ol>
+
+      <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>Step 3 — open and sign in</h2>
+      <p style={step}>Open <strong>WTS Proprietor Assistant</strong> from the home screen. It starts on the sign-in screen; sign in as usual.</p>
+      <p style={step}>Then tap the bell and turn notifications on, so notices come from the app.</p>
+
+      <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>If it still closes at once</h2>
+      <p style={step}>
+        The app needs Chrome or another browser that supports Custom Tabs. Check <strong>Settings → Apps</strong> that Chrome is installed and not disabled, then try again.
+        If Chrome is missing, install it from Play Store.
+      </p>
+    </div>
+
+    <p style={{ marginTop: 24, color: "#5b6880", fontSize: 14 }}>
+      The app opens the same private assistant. The bell and the notice details work as before, and a notice tapped from the phone&apos;s notification shade opens that notice inside the app.
+      Questions? Ask the proprietor assistant on the website, or the school system agent.
+    </p>
+    <p style={{ color: "#5b6880", fontSize: 13 }}>
+      Previous version: <a href="/downloads/WTS-Proprietor-Assistant-v1.1.0.apk" style={link}>1.1.0</a> (only usable after removing the old app as well).
     </p>
   </main>;
 }

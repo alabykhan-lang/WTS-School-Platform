@@ -1,7 +1,8 @@
 /**
  * The proprietor assistant as its own installable app: a standalone window at
- * /assistant, scoped to the assistant, so a tapped notice opens the app rather
- * than a browser tab.
+ * /assistant. The scope is the whole origin, not just /assistant, because the
+ * signed-out start URL redirects to /portal/sign-in; a scope of /assistant
+ * alone made Chrome hand the redirect to a browser tab and close the app.
  */
 export const dynamic = "force-static";
 
@@ -12,7 +13,7 @@ export function GET() {
     short_name: "WTS Assistant",
     description: "Private Way to Success school administration assistant.",
     start_url: "/assistant",
-    scope: "/assistant",
+    scope: "/",
     display: "standalone",
     display_override: ["standalone"],
     orientation: "portrait",
