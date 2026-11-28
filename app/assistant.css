@@ -128,8 +128,10 @@
 
 .assistantSheetRow { display: flex; align-items: center; gap: 6px; padding: 0 0 8px 2px; flex-wrap: wrap; }
 .assistantSheetChip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 6px 4px 9px; border-radius: 999px; background: #eef5f1; color: #14604a; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.assistantSheetChip img { width: 26px; height: 26px; border-radius: 8px; object-fit: cover; flex: none; }
-.assistantBubble .assistantSheetChip img { width: 34px; height: 34px; }
+.assistantSheetThumb { position: relative; flex: none; width: 26px; height: 26px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: #dcebe4; color: #3d7a63; }
+.assistantSheetThumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.assistantSheetThumb svg { width: 14px; height: 14px; }
+.assistantBubble .assistantSheetChip .assistantSheetThumb { width: 30px; height: 30px; background: #ffffff24; color: #fff; }
 .assistantBubbleFiles { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 .assistantSheetName { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .assistantSheetChip.reading { opacity: .7; }

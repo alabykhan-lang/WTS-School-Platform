@@ -199,12 +199,19 @@ assert.match(ui, /Upload files/);
 // Take photo opens the page's own camera; the capture input is the fallback.
 assert.match(ui, /getUserMedia/);
 assert.match(ui, /onClick=\{openCamera\}/);
-assert.match(ui, /function openCamera\(\) \{\s*setAttachMenu\(false\);\s*setCameraError\(""\);\s*setCamera\("starting"\);\s*void startCamera\(\);/);
+assert.match(ui, /function openCamera\(\) \{\s*setAttachMenu\(false\);\s*const native/);
+assert.match(ui, /navigator\.permissions\.query/);
+assert.match(ui, /if \(status\.state === "denied"\)/);
+assert.match(ui, /cameraRef\.current\?\.click\(\)/);
+assert.match(ui, /onLoadedMetadata=\{\(\) => setCameraReady\(true\)\}/);
+assert.match(ui, /className="assistantSheetThumb"/);
 assert.match(ui, /capture="environment"/);
 assert.match(ui, /accept="image\/\*" multiple/);
 assert.match(ui, /className="assistantCamera"/);
 assert.match(ui, /onClick=\{shutter\}/);
-assert.match(ui, /cameraRef\.current\?\.click\(\)/);
+// A picture input always makes a photo, whatever MIME Android reports.
+assert.match(ui, /guessKind\(file, forcePhoto\)/);
+assert.match(ui, /pickFiles\(event, true\)/);
 assert.match(upload, /MAX_FILES = 10/);
 assert.match(upload, /form\.getAll\("files"\)/);
 // The picture shows before the upload finishes, and the tray holds a list.
@@ -212,7 +219,7 @@ assert.match(ui, /URL\.createObjectURL/);
 assert.match(ui, /pending\.map\(/);
 // Each file uploads alone, so one failure cannot empty the tray, and a big
 // phone photo is shrunk here before the wire.
-assert.match(ui, /body\.append\("files", prepared, files\[index\]\.name\)/);
+assert.match(ui, /body\.append\("files", prepared, prepared\.name \|\| files\[index\]\.name\)/);
 assert.match(ui, /prepared = await shrink/);
 assert.match(ui, /createImageBitmap/);
 assert.match(ui, /mark\(\{ uploading: false, failed: true \}\)/);

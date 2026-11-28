@@ -224,6 +224,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [attachMenu, setAttachMenu] = useState(false);
   const [camera, setCamera] = useState<"starting" | "live" | "error" | null>(null);
   const [cameraError, setCameraError] = useState("");
+  const [cameraReady, setCameraReady] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -231,6 +232,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const docRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraToken = useRef(0);
 
   const [busy, setBusy] = useState(false);
   const [busyThread, setBusyThread] = useState("");
@@ -349,7 +351,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     const video = videoRef.current;
     if (camera !== "live" || !video) return;
     video.srcObject = streamRef.current;
-    void video.play().catch(() => {});
+    void video.play().catch(() => {
+      if (!streamRef.current) return;
+      setCameraError("The preview did not start. Use the phone camera app.");
+      setCamera("error");
+    });
   }, [camera]);
   useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
   // The page worker shows the "answer ready" notice, also from the background.
@@ -687,18 +693,18 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const newId = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `f${Date.now()}${Math.random().toString(36).slice(2)}`);
 
   /** A picture the chosen kind of input can give us. */
-  function guessKind(file: File): Attachment["kind"] {
-    if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return "photo";
+  function guessKind(file: File, forcePhoto = false): Attachment["kind"] {
+    if (forcePhoto || /^image\//i.test(file.type) || /\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return "photo";
     if (/\.(csv|xlsx?)$/i.test(file.name)) return "sheet";
     return "file";
   }
 
-  function pickFiles(event: ChangeEvent<HTMLInputElement>) {
+  function pickFiles(event: ChangeEvent<HTMLInputElement>, forcePhoto = false) {
     const chosen = Array.from(event.target.files || []);
     event.target.value = "";
     setAttachMenu(false);
     stopCamera();
-    void addFiles(chosen);
+    void addFiles(chosen, forcePhoto);
   }
 
   /**
@@ -706,15 +712,21 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
    * failed file keeps its chip and its picture, so one bad upload can never
    * empty the composer, and the send still carries it.
    */
-  async function addFiles(chosen: File[]) {
+  async function addFiles(chosen: File[], forcePhoto = false) {
     if (!chosen.length) return;
     const room = Math.max(0, MAX_FILES - pending.length);
     if (!room) { setNotice(`Ten files at a time. Remove one first.`); return; }
     const files = chosen.slice(0, room);
     if (chosen.length > room) setNotice(`Only ${MAX_FILES} files at a time; ${chosen.length - room} were left out.`);
     const items: Attachment[] = files.map((file) => {
-      const kind = guessKind(file);
-      return { id: newId(), name: file.name, kind, text: "", rows: 0, preview: kind === "photo" ? URL.createObjectURL(file) : undefined, uploading: true };
+      // A picture input always yields a picture, whatever MIME the Android
+      // provider reports. The preview is the original bytes, shown at once.
+      const kind = guessKind(file, forcePhoto);
+      let preview: string | undefined;
+      if (kind === "photo") {
+        try { preview = URL.createObjectURL(file); } catch { /* icon instead */ }
+      }
+      return { id: newId(), name: file.name, kind, text: "", rows: 0, preview, uploading: true };
     });
     setPending((current) => [...current, ...items]);
     setAttaching(true);
@@ -723,9 +735,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       try {
         // A phone photo can be 9 MB; resize before the wire, but never lose the
         // chip when the decoder or the shrink fails.
-        const prepared = await shrink(files[index]);
+        const prepared = await shrink(files[index], forcePhoto);
         const body = new FormData();
-        body.append("files", prepared, files[index].name);
+        body.append("files", prepared, prepared.name || files[index].name);
         const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
         const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
         const answer = value?.items?.[0];
@@ -761,8 +773,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   function stopCamera() {
+    cameraToken.current += 1;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    setCameraReady(false);
     setCamera(null);
   }
 
@@ -773,12 +787,22 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
    */
   function openCamera() {
     setAttachMenu(false);
-    setCameraError("");
-    setCamera("starting");
-    void startCamera();
+    const native = () => cameraRef.current?.click();
+    // A browser that has camera blocked would make the in-page view fail every
+    // time, so it goes straight to the phone camera app; a prompt or an
+    // allowed camera opens the page's own view instead.
+    if (!navigator.mediaDevices?.getUserMedia || !navigator.permissions?.query) { native(); return; }
+    void navigator.permissions.query({ name: "camera" as PermissionName }).then((status) => {
+      if (status.state === "denied") { native(); return; }
+      setCameraError("");
+      setCameraReady(false);
+      setCamera("starting");
+      const token = ++cameraToken.current;
+      void startCamera(token);
+    }).catch(native);
   }
 
-  async function startCamera() {
+  async function startCamera(token: number) {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError("This browser has no in-page camera here.");
       setCamera("error");
@@ -786,12 +810,12 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     }
     const want = { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };
     // A blocked or wedged camera must not leave the view on "Starting" forever.
-    let timedOut = false;
+    // The answer still arrives if permission is granted after the message.
     const timer = window.setTimeout(() => {
-      timedOut = true;
-      setCameraError("The camera is taking too long. Use the phone camera app.");
+      if (cameraToken.current !== token || streamRef.current) return;
+      setCameraError("The camera is taking too long. Allow it, or use the phone camera app.");
       setCamera("error");
-    }, 9000);
+    }, 15000);
     let stream: MediaStream;
     try {
       try {
@@ -802,12 +826,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
       window.clearTimeout(timer);
-      if (timedOut) { stream.getTracks().forEach((track) => track.stop()); return; }
+      // Close or the native fallback may have happened while the prompt was open.
+      if (cameraToken.current !== token) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
+      setCameraReady(false);
       setCamera("live");
     } catch (error) {
       window.clearTimeout(timer);
-      if (timedOut) return;
+      if (cameraToken.current !== token) return;
       const name = error instanceof Error ? error.name : "";
       setCameraError(name === "NotAllowedError"
         ? "Camera access is blocked for this page. Allow it in Chrome, then try again."
@@ -819,7 +845,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   /** The shutter turns one frame of the live view into a photo chip. */
   function shutter() {
     const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
+    if (!video || !cameraReady || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -855,16 +881,17 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
    * server both refuse a big body, so shrink to 1600px and step the quality
    * down until the file is small enough to travel.
    */
-  async function shrink(file: File): Promise<File> {
-    if (!/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
+  async function shrink(file: File, forcePhoto = false): Promise<File> {
+    if (!forcePhoto && !/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
+    const named = /\.[a-z0-9]+$/i.test(file.name) ? file : new File([file], `${file.name || "photo"}.jpg`, { type: "image/jpeg" });
     let source: ImageBitmap | HTMLImageElement | null = null;
     try {
-      source = await decode(file);
+      source = await decode(named);
       const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
       const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
-      if (!width || !height) return file;
+      if (!width || !height) return named;
       const scale = Math.min(1, 1600 / Math.max(width, height));
-      if (scale === 1 && file.size < 1_800_000) return file;
+      if (scale === 1 && named.size < 1_800_000) return named;
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
@@ -876,11 +903,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
         if (blob && blob.size <= 2_400_000) break;
       }
-      if (!blob || blob.size >= file.size) return file;
-      const name = file.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg";
+      if (!blob || blob.size >= named.size) return named;
+      const name = named.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg";
       return new File([blob], name, { type: "image/jpeg" });
     } catch {
-      return file;
+      return named;
     } finally {
       if (source && !(source instanceof HTMLImageElement)) source.close();
     }
@@ -1179,7 +1206,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               <div className={`assistantBubble${message.failed ? " failed" : ""}`}>
                 {!!(message.files || message.sheetName) && <div className="assistantBubbleFiles">
                   {(message.files || [{ id: "one", name: message.sheetName!, kind: message.sheetKind || "file" as Attachment["kind"], text: "", rows: 0 }]).map((file) => <span key={file.id} className="assistantSheetChip" title={file.name}>
-                    {file.preview ? <img src={file.preview} alt=""/> : attachIcon(file.kind)}<span className="assistantSheetName">{file.name}</span>
+                    <span className="assistantSheetThumb">{attachIcon(file.kind)}{file.preview && <img src={file.preview} alt=""/>}</span><span className="assistantSheetName">{file.name}</span>
                   </span>)}
                 </div>}
                 {renderBlocks(message.content)}
@@ -1219,15 +1246,15 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       <form className="assistantComposer" onSubmit={send}>
         {!!pending.length && <div className="assistantSheetRow">
           {pending.map((item) => <span key={item.id} className={`assistantSheetChip${item.uploading ? " reading" : ""}${item.failed ? " failed" : ""}`} title={item.failed ? `${item.name} — could not be read` : item.name}>
-            {item.preview ? <img src={item.preview} alt=""/> : attachIcon(item.kind)}
+            <span className="assistantSheetThumb">{attachIcon(item.kind)}{item.preview && <img src={item.preview} alt=""/>}</span>
             <span className="assistantSheetName">{item.name}</span>
             {item.uploading ? " · reading…" : item.failed ? " · unread" : item.kind === "sheet" && item.rows ? ` · ${item.rows} rows` : ""}
             <button type="button" className="assistantSheetDrop" onClick={() => removePending(item.id)} aria-label={`Remove ${item.name}`}>×</button>
           </span>)}
         </div>}
         <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,text/csv" onChange={(event) => void pickFiles(event)} hidden/>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={(event) => void pickFiles(event)} hidden/>
-        <input ref={galleryRef} type="file" accept="image/*" multiple onChange={(event) => void pickFiles(event)} hidden/>
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={(event) => void pickFiles(event, true)} hidden/>
+        <input ref={galleryRef} type="file" accept="image/*" multiple onChange={(event) => void pickFiles(event, true)} hidden/>
         <input ref={docRef} type="file" multiple onChange={(event) => void pickFiles(event)} hidden/>
         <textarea ref={draftRef} value={draft} rows={3} aria-label="Message" placeholder="Message the assistant…"
           onChange={(event) => setDraft(event.target.value)}
@@ -1343,7 +1370,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
     {camera && <div className="assistantCamera" role="dialog" aria-modal="true" aria-label="Take photo">
       {camera === "live"
-        ? <video ref={videoRef} autoPlay playsInline muted/>
+        ? <video ref={videoRef} autoPlay playsInline muted onLoadedMetadata={() => setCameraReady(true)}/>
         : <div className="assistantCameraFill">
             {camera === "starting"
               ? <p>Starting the camera…</p>
@@ -1356,7 +1383,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
         </> : <>
           <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
-          <button type="button" className="assistantPrimary" onClick={shutter} disabled={camera !== "live"}>Take photo</button>
+          <button type="button" className="assistantPrimary" onClick={shutter} disabled={camera !== "live" || !cameraReady}>Take photo</button>
         </>}
       </div>
     </div>}
