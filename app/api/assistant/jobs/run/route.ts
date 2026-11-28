@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
       const sessionId = String(stored?.session_id || "");
       const sessionSecret = String(stored?.session_secret || "");
       if (!sessionId || !sessionSecret) {
-        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), "The job lost its session.", "ASSISTANT_SESSION_LOST");
+        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The job lost its session.", "ASSISTANT_SESSION_LOST");
         return Response.json({ ok: false, code: "ASSISTANT_SESSION_LOST" }, { headers: noStoreHeaders() });
       }
       const context = await callPrivilegedRpc<Record<string, unknown>>("school_staff_workspace_read_session_api", {
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
         p_session_secret: sessionSecret,
       }).catch(() => ({ ok: false }));
       if (context?.ok !== true) {
-        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), "The sign-in ended before the request finished.", "STAFF_SESSION_NOT_ACTIVE");
+        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The sign-in ended before the request finished.", "STAFF_SESSION_NOT_ACTIVE");
         return Response.json({ ok: false, code: "STAFF_SESSION_NOT_ACTIVE" }, { headers: noStoreHeaders() });
       }
       current = { id: sessionId, secret: sessionSecret, context };
@@ -157,7 +157,7 @@ async function notifyJob(current: { context: Record<string, unknown> }, jobId: s
 }
 
 /** A job that cannot run any more writes its reason, and the app is told. */
-async function failJob(current: CurrentSession, jobId: string, threadId: string, reason: string, code: string) {
+async function failJob(current: CurrentSession, jobId: string, threadId: string, personId: string, reason: string, code: string) {
   const result = { ok: false, code, detail: reason, text: reason, model: "" };
   await callPrivilegedRpc("school_assistant_job_upsert", {
     p_session_id: current.id,
@@ -166,5 +166,5 @@ async function failJob(current: CurrentSession, jobId: string, threadId: string,
     p_status: "error",
     p_result: result,
   }).catch(() => null);
-  await notifyJob(current, jobId, threadId, result, "").catch(() => null);
+  await notifyJob(current, jobId, threadId, result, personId).catch(() => null);
 }

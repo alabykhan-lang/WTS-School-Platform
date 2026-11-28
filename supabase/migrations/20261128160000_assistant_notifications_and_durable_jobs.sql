@@ -828,3 +828,89 @@ $function$;
 
 revoke all on function public.school_assistant_job_claim_tick(uuid) from public, authenticated;
 grant execute on function public.school_assistant_job_claim_tick(uuid) to anon;
+
+-- The assistant session exposes the staff profile id, not the central person.
+-- A notice may arrive with either, so resolve a staff profile to its person.
+create or replace function public.school_assistant_notification_create(
+  p_person_id uuid,
+  p_kind text,
+  p_title text,
+  p_body text,
+  p_url text default '/assistant',
+  p_meta jsonb default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'pg_catalog', 'public', 'wts_internal'
+as $function$
+declare
+  v_person uuid := p_person_id;
+  v_id uuid;
+begin
+  if v_person is null then
+    return jsonb_build_object('ok', false, 'code', 'ASSISTANT_NOTICE_PERSON_REQUIRED');
+  end if;
+
+  if not exists (select 1 from public.school_people where id = v_person) then
+    select central_person_id into v_person
+    from public.staff_attendance_profiles
+    where id = p_person_id;
+  end if;
+
+  if v_person is null or not exists (select 1 from public.school_people where id = v_person) then
+    return jsonb_build_object('ok', false, 'code', 'ASSISTANT_NOTICE_PERSON_UNKNOWN');
+  end if;
+
+  insert into wts_internal.assistant_notifications (person_id, kind, title, body, url, meta)
+  values (v_person, p_kind, left(p_title, 90), left(p_body, 240), coalesce(p_url, '/assistant'), p_meta)
+  returning notification_id into v_id;
+
+  return jsonb_build_object('ok', true, 'notification_id', v_id);
+end;
+$function$;
+
+-- A retry goes back to the queue with a short backoff, so the minute driver
+-- or the app can pick it up again without hammering a failing turn.
+create or replace function public.school_assistant_job_upsert(
+  p_session_id uuid,
+  p_session_secret text,
+  p_job_id uuid,
+  p_status text,
+  p_result jsonb default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'pg_catalog', 'extensions', 'public', 'wts_internal'
+as $function$
+declare
+  v_session jsonb;
+  v_person_id uuid;
+begin
+  v_session := public.school_identity_session_validate(p_session_id, p_session_secret, 'staff_self_service');
+  if coalesce((v_session ->> 'ok')::boolean, false) is not true then
+    return v_session;
+  end if;
+
+  v_person_id := (v_session ->> 'person_id')::uuid;
+
+  if p_status not in ('queued', 'running', 'done', 'error') then
+    return jsonb_build_object('ok', false, 'code', 'ASSISTANT_JOB_STATUS_INVALID');
+  end if;
+
+  delete from wts_internal.assistant_jobs
+  where created_at < now() - interval '1 day';
+
+  insert into wts_internal.assistant_jobs (job_id, person_id, status, result, created_at, updated_at, next_attempt_at)
+  values (p_job_id, v_person_id, p_status, p_result, now(), now(), now())
+  on conflict (job_id) do update
+    set status = excluded.status,
+        result = excluded.result,
+        updated_at = now(),
+        next_attempt_at = case when excluded.status = 'queued' then now() + interval '5 seconds' else wts_internal.assistant_jobs.next_attempt_at end
+    where wts_internal.assistant_jobs.person_id = v_person_id;
+
+  return jsonb_build_object('ok', true, 'job_id', p_job_id, 'status', p_status);
+end;
+$function$;
