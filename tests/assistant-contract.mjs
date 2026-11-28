@@ -269,3 +269,18 @@ assert.match(route, /given && \/\[A-Z\]\| \/\.test\(given\) \? given : classLabe
 
 // A stored key reads as "JSS 2", never "JSS2".
 assert.match(route, /replace\(\/\^\(\[a-z\]\+\)\(\\d\)\/, "\$1 \$2"\)/);
+
+// Notices: the bell, the phone subscription, and a worker that outlives the tab.
+const sw = await readFile(new URL("../public/assistant-sw.js", import.meta.url), "utf8");
+assert.match(sw, /addEventListener\("push"/);
+assert.match(sw, /showNotification/);
+assert.equal(vercel.functions["app/api/assistant/jobs/run/route.ts"].maxDuration, 120);
+assert.equal(vercel.functions["app/api/assistant/notifications/dispatch/route.ts"].maxDuration, 60);
+assert.match(worker, /school_assistant_job_claim/);
+assert.match(worker, /school_assistant_job_heartbeat/);
+assert.match(worker, /school_assistant_job_claim_tick/);
+assert.match(ui, /assistantBell/);
+assert.match(ui, /pushManager\.subscribe/);
+const dispatch = await readFile(new URL("../app/api/assistant/notifications/dispatch/route.ts", import.meta.url), "utf8");
+assert.match(dispatch, /ASSISTANT_TICK_SECRET/);
+assert.match(dispatch, /webpush\.sendNotification/);

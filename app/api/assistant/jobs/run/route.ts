@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
 async function notifyJob(current: { context: Record<string, unknown> }, jobId: string, threadId: string, result: Record<string, unknown>, personId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(personId)) return;
   const ok = result.ok === true;
-  const text = String(result.text || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
+  const text = String(result.text || result.detail || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
   const firstLine = text.split(/(?<=[.!?])\s/)[0] || "";
   await callPrivilegedRpc("school_assistant_notification_create", {
     p_person_id: personId,
