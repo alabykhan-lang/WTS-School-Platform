@@ -1545,7 +1545,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {pushStatus === "old" && <ol className="assistantPushSteps">
           <li>Close the app.</li>
           <li>Uninstall <strong>WTS Proprietor Assistant</strong> from the phone.</li>
-          <li>Open the install page below and install version 1.1.0.</li>
+          <li>Open the install page below and install version 1.2.0.</li>
           <li>Sign in, then open this bell and tap <strong>Turn on notifications</strong>.</li>
         </ol>}
         {pushStatus === "old" && <a className="assistantPushLink" href="/assistant-app">Open the install page</a>}
@@ -1556,7 +1556,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           <li>Turn <strong>Allow notifications</strong> on.</li>
           <li>Come back here and tap <strong>Check again</strong>, then <strong>Send test</strong>.</li>
         </ol>}
-        {pushStatus === "blocked" && <p className="assistantPushHint">If WTS Proprietor Assistant is not in the app list, the old app is still installed — uninstall it and install version 1.1.0 from the install page.</p>}
+        {pushStatus === "blocked" && <p className="assistantPushHint">If WTS Proprietor Assistant is not in the app list, the old app is still installed — uninstall it, then install version 1.2.0 from the install page.</p>}
 
         {pushStatus === "unsupported" && <p className="assistantPushHint">On the phone, open the app or Chrome and finish the setup there.</p>}
 
