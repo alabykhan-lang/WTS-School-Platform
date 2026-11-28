@@ -196,23 +196,28 @@ assert.match(upload, /createWorker/);
 assert.match(ui, /Take photo/);
 assert.match(ui, /Upload from gallery/);
 assert.match(ui, /Upload files/);
-// The camera is the device camera, and the gallery takes ten at once.
-// Take photo clicks the capture input itself, in the same tap; no media probe.
-assert.doesNotMatch(ui, /getUserMedia/);
+// Take photo opens the page's own camera; the capture input is the fallback.
+assert.match(ui, /getUserMedia/);
 assert.match(ui, /onClick=\{openCamera\}/);
-assert.match(ui, /function openCamera\(\) \{\s*setAttachMenu\(false\);\s*cameraRef\.current\?\.click\(\);/);
+assert.match(ui, /function openCamera\(\) \{\s*setAttachMenu\(false\);\s*setCameraError\(""\);\s*setCamera\("starting"\);\s*void startCamera\(\);/);
 assert.match(ui, /capture="environment"/);
 assert.match(ui, /accept="image\/\*" multiple/);
+assert.match(ui, /className="assistantCamera"/);
+assert.match(ui, /onClick=\{shutter\}/);
+assert.match(ui, /cameraRef\.current\?\.click\(\)/);
 assert.match(upload, /MAX_FILES = 10/);
 assert.match(upload, /form\.getAll\("files"\)/);
 // The picture shows before the upload finishes, and the tray holds a list.
 assert.match(ui, /URL\.createObjectURL/);
 assert.match(ui, /pending\.map\(/);
-// A big phone photo is shrunk here before upload, and a failed read keeps its
-// chip instead of vanishing from the composer.
+// Each file uploads alone, so one failure cannot empty the tray, and a big
+// phone photo is shrunk here before the wire.
+assert.match(ui, /body\.append\("files", prepared, files\[index\]\.name\)/);
+assert.match(ui, /prepared = await shrink/);
 assert.match(ui, /createImageBitmap/);
-assert.match(ui, /files\.map\(shrink\)/);
-assert.match(ui, /failed: true/);
+assert.match(ui, /mark\(\{ uploading: false, failed: true \}\)/);
+assert.match(ui, /for \(const quality of \[0\.85, 0\.7, 0\.55\]\)/);
+assert.match(ui, /Build \{build\}/);
 assert.match(ui, /type="file"/);
 assert.match(ui, /api\/assistant\/upload/);
 

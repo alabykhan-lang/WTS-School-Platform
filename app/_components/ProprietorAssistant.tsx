@@ -204,7 +204,7 @@ function renderBlocks(content: string) {
   return blocks;
 }
 
-export function ProprietorAssistant() {
+export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [config, setConfig] = useState<AssistantConfig | null>(null);
   const [loadError, setLoadError] = useState("");
   const [stored, setStoredKey] = useState("");
@@ -222,11 +222,15 @@ export function ProprietorAssistant() {
   const [pending, setPending] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const [attachMenu, setAttachMenu] = useState(false);
+  const [camera, setCamera] = useState<"starting" | "live" | "error" | null>(null);
+  const [cameraError, setCameraError] = useState("");
 
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [busyThread, setBusyThread] = useState("");
@@ -340,6 +344,14 @@ export function ProprietorAssistant() {
     return () => window.clearInterval(tick);
   }, [busy]);
   useEffect(() => { baseTitle.current = baseTitle.current || document.title; }, []);
+  // The live picture only exists after the camera view mounts.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (camera !== "live" || !video) return;
+    video.srcObject = streamRef.current;
+    void video.play().catch(() => {});
+  }, [camera]);
+  useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
   // The page worker shows the "answer ready" notice, also from the background.
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -681,11 +693,20 @@ export function ProprietorAssistant() {
     return "file";
   }
 
-  /** Put the files in the tray at once, then let the server read each one. */
-  async function pickFiles(event: ChangeEvent<HTMLInputElement>) {
+  function pickFiles(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.target.files || []);
     event.target.value = "";
     setAttachMenu(false);
+    stopCamera();
+    void addFiles(chosen);
+  }
+
+  /**
+   * Put every chip in the tray at once, then read each file on its own. A
+   * failed file keeps its chip and its picture, so one bad upload can never
+   * empty the composer, and the send still carries it.
+   */
+  async function addFiles(chosen: File[]) {
     if (!chosen.length) return;
     const room = Math.max(0, MAX_FILES - pending.length);
     if (!room) { setNotice(`Ten files at a time. Remove one first.`); return; }
@@ -697,37 +718,32 @@ export function ProprietorAssistant() {
     });
     setPending((current) => [...current, ...items]);
     setAttaching(true);
-    let failed: string[] = [];
-    try {
-      const prepared = await Promise.all(files.map(shrink));
-      const body = new FormData();
-      prepared.forEach((file, index) => body.append("files", file, files[index].name));
-      const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
-      const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
-      if (!response.ok || !value?.ok || !value.items) throw new Error(value?.detail || "Those files could not be read.");
-      const answers = value.items;
-      const byId = new Map(items.map((item, index) => [item.id, answers[index]]));
-      answers.forEach((answer, index) => {
-        if (answer.ok || !items[index]) return;
-        failed = [...failed, items[index].name];
-      });
-      // A picture that could not be read still rides on the message, so the
-      // model can say so instead of the proprietor watching it vanish.
-      setPending((current) => current.map((entry) => {
-        const answer = byId.get(entry.id);
-        if (!answer) return entry;
-        if (!answer.ok) return { ...entry, uploading: false, failed: true };
-        return { ...entry, name: answer.name || entry.name, kind: answer.kind || entry.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0), uploading: false };
-      }));
-    } catch (error) {
-      failed = items.map((item) => item.name);
-      setPending((current) => current.filter((entry) => !items.some((item) => item.id === entry.id)));
-      items.forEach((item) => item.preview && URL.revokeObjectURL(item.preview));
-      setNotice(error instanceof Error ? error.message : "Those files could not be read.");
-    } finally {
-      setAttaching(false);
-    }
-    if (failed.length) setNotice(`${failed.join(", ")} could not be read. Try another photo or send the sheet as Excel.`);
+    await Promise.all(items.map(async (item, index) => {
+      const mark = (change: Partial<Attachment>) => setPending((current) => current.map((entry) => entry.id === item.id ? { ...entry, ...change } : entry));
+      try {
+        // A phone photo can be 9 MB; resize before the wire, but never lose the
+        // chip when the decoder or the shrink fails.
+        const prepared = await shrink(files[index]);
+        const body = new FormData();
+        body.append("files", prepared, files[index].name);
+        const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
+        const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
+        const answer = value?.items?.[0];
+        if (!response.ok || !value?.ok || !answer) throw new Error(value?.detail || "That file could not be read.");
+        // An unreadable picture still rides on the message, marked "unread", so
+        // the model can say so instead of the proprietor watching it vanish.
+        if (!answer.ok) {
+          mark({ uploading: false, failed: true });
+          setNotice(`${item.name} could not be read. Try another photo or send the sheet as Excel.`);
+          return;
+        }
+        mark({ uploading: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) });
+      } catch (error) {
+        mark({ uploading: false, failed: true });
+        setNotice(error instanceof Error ? error.message : `${item.name} could not be read. Try another photo.`);
+      }
+    }));
+    setAttaching(false);
     if (!draft.trim()) {
       const kind = items[0]?.kind;
       setDraft(items.length > 1
@@ -744,33 +760,129 @@ export function ProprietorAssistant() {
     });
   }
 
-  /** Take photo goes straight to the camera input, still inside the tap. */
-  function openCamera() {
-    setAttachMenu(false);
-    cameraRef.current?.click();
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCamera(null);
   }
 
   /**
-   * Phone photos arrive at 4000px and several megabytes; OCR wants about
-   * 1800px, and the upload cap is 8 MB. Shrink in the browser first.
+   * Take photo opens the page's own camera view, with the stream allowed by
+   * Permissions-Policy. A capture input stays as the fallback for a phone that
+   * will not grant getUserMedia.
+   */
+  function openCamera() {
+    setAttachMenu(false);
+    setCameraError("");
+    setCamera("starting");
+    void startCamera();
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("This browser has no in-page camera here.");
+      setCamera("error");
+      return;
+    }
+    const want = { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };
+    // A blocked or wedged camera must not leave the view on "Starting" forever.
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      setCameraError("The camera is taking too long. Use the phone camera app.");
+      setCamera("error");
+    }, 9000);
+    let stream: MediaStream;
+    try {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(want);
+      } catch {
+        // A strict device can refuse the ideal size; the plain camera usually
+        // still opens, so try once more before falling back.
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      window.clearTimeout(timer);
+      if (timedOut) { stream.getTracks().forEach((track) => track.stop()); return; }
+      streamRef.current = stream;
+      setCamera("live");
+    } catch (error) {
+      window.clearTimeout(timer);
+      if (timedOut) return;
+      const name = error instanceof Error ? error.name : "";
+      setCameraError(name === "NotAllowedError"
+        ? "Camera access is blocked for this page. Allow it in Chrome, then try again."
+        : name === "NotFoundError" ? "No camera was found on this phone." : "The camera did not open here.");
+      setCamera("error");
+    }
+  }
+
+  /** The shutter turns one frame of the live view into a photo chip. */
+  function shutter() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")?.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!blob) { setNotice("That photo did not come out. Try the shutter again."); return; }
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const file = new File([blob], `photo-${stamp}.jpg`, { type: "image/jpeg" });
+      stopCamera();
+      void addFiles([file]);
+    }, "image/jpeg", 0.9);
+  }
+
+  /** Decode a picture, through the bitmap path or an image element. */
+  async function decode(file: File): Promise<ImageBitmap | HTMLImageElement> {
+    try { return await createImageBitmap(file); } catch { /* image element next */ }
+    const url = URL.createObjectURL(file);
+    try {
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const element = new Image();
+        element.onload = () => resolve(element);
+        element.onerror = () => reject(new Error("decode failed"));
+        element.src = url;
+      });
+      return image;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  /**
+   * Phone photos arrive at 4000px and several megabytes. The platform and the
+   * server both refuse a big body, so shrink to 1600px and step the quality
+   * down until the file is small enough to travel.
    */
   async function shrink(file: File): Promise<File> {
-    if (!/^image\//.test(file.type)) return file;
+    if (!/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
+    let source: ImageBitmap | HTMLImageElement | null = null;
     try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
-      if (scale === 1 && file.size < 1_500_000) { bitmap.close(); return file; }
+      source = await decode(file);
+      const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+      const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+      if (!width || !height) return file;
+      const scale = Math.min(1, 1600 / Math.max(width, height));
+      if (scale === 1 && file.size < 1_800_000) return file;
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-      if (!blob) return file;
-      const name = /\.[a-z0-9]+$/i.test(file.name) ? file.name : `${file.name}.jpg`;
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return file;
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      let blob: Blob | null = null;
+      for (const quality of [0.85, 0.7, 0.55]) {
+        blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (blob && blob.size <= 2_400_000) break;
+      }
+      if (!blob || blob.size >= file.size) return file;
+      const name = file.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg";
       return new File([blob], name, { type: "image/jpeg" });
     } catch {
       return file;
+    } finally {
+      if (source && !(source instanceof HTMLImageElement)) source.close();
     }
   }
 
@@ -1214,6 +1326,7 @@ export function ProprietorAssistant() {
         </div>
         {settings.usagePercent <= 20 && settings.usagePercent > 0 && <p className="assistantLow">Nearly used up. The developer tops this up.</p>}
         {settings.usagePercent <= 0 && <p className="assistantLow">The allowance is empty. Ask the developer to top it up.</p>}
+        <p className="assistantBuild">Build {build}</p>
       </div>
       {config.is_owner && <div className="assistantCard">
         <h2>Set the balance</h2>
@@ -1227,6 +1340,26 @@ export function ProprietorAssistant() {
       </div>}
     </div>}
 
+
+    {camera && <div className="assistantCamera" role="dialog" aria-modal="true" aria-label="Take photo">
+      {camera === "live"
+        ? <video ref={videoRef} autoPlay playsInline muted/>
+        : <div className="assistantCameraFill">
+            {camera === "starting"
+              ? <p>Starting the camera…</p>
+              : <><p>{cameraError || "The camera did not open here."}</p><small>Use the phone camera app below, or pick from the gallery.</small></>}
+          </div>}
+      <div className="assistantCameraBar">
+        {camera === "error" ? <>
+          <button type="button" className="assistantPrimary" onClick={() => { stopCamera(); cameraRef.current?.click(); }}>Phone camera app</button>
+          <button type="button" className="assistantGhost" onClick={() => { stopCamera(); galleryRef.current?.click(); }}>Gallery</button>
+          <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
+        </> : <>
+          <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
+          <button type="button" className="assistantPrimary" onClick={shutter} disabled={camera !== "live"}>Take photo</button>
+        </>}
+      </div>
+    </div>}
 
     {drawer && <button className="assistantScrim" type="button" aria-label="Close menu" onClick={() => setDrawer(false)}/>}
     <aside className={`assistantSidebar ${drawer ? "open" : ""}`}>
