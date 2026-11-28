@@ -22,6 +22,14 @@ type Notice = { notification_id: string; kind: string; title: string; body: stri
 type NoticeDetail = { notification_id: string; kind: string; title: string; body: string; created_at: string; class_label?: string | null; subject?: string | null; session?: string | null; term?: string | null; actor?: string | null; learners: { id: string; name: string; admno?: string | null }[]; changes: { student: string; component: string | null; old: number | null; new: number | null }[] };
 
 const DEFAULT_URL = "https://api.deepseek.com";
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome?: string }> };
+
+/** True when this window is the installed app, not a browser tab. */
+function inApp() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(display-mode: standalone)").matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
 
 function hostOf(value: string) {
   try { return new URL(value).host; } catch { return value; }
@@ -244,6 +252,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [unread, setUnread] = useState(0);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [pushAsk, setPushAsk] = useState(false);
+  const [isApp, setIsApp] = useState(false);
+  const [installReady, setInstallReady] = useState(false);
+  const installEvent = useRef<InstallPromptEvent | null>(null);
   const [detail, setDetail] = useState<NoticeDetail | null>(null);
   const [detailNote, setDetailNote] = useState("");
   const pushTried = useRef(false);
@@ -417,6 +428,24 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (Notification.permission === "default" && saved !== "asked") setPushAsk(true);
   }, [config?.person?.id]);
 
+  // The installed app is the delivery surface: inside it the phone notice opens
+  // the app, not a browser. Offer the install once Chrome allows it.
+  useEffect(() => {
+    setIsApp(inApp());
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      installEvent.current = event as InstallPromptEvent;
+      setInstallReady(true);
+    };
+    const onInstalled = () => { setIsApp(true); setInstallReady(false); };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
   // A tapped phone notice lands on its detail straight from the link, even
   // before the list has loaded and even if the list has scrolled past it.
   useEffect(() => {
@@ -539,7 +568,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
       await fetch("/api/assistant/notifications", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "subscribe", subscription: subscription.toJSON() }),
+        body: JSON.stringify({ action: "subscribe", subscription: subscription.toJSON(), is_app: inApp() }),
       });
     } catch { /* the in-app list still works */ }
   }
@@ -562,6 +591,18 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   function laterPush() {
     setPushAsk(false);
     if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "off");
+  }
+
+  async function installApp() {
+    const prompt = installEvent.current;
+    setInstallReady(false);
+    if (!prompt) { setNotice("Use the browser menu and choose \"Add to Home screen\"."); return; }
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice?.outcome === "accepted") { setIsApp(true); setNotice("The app is installing. Open it from your home screen."); }
+      else setInstallReady(true);
+    } catch { setInstallReady(true); setNotice("The install did not start. Use the browser menu instead."); }
   }
 
   function when(value: string) {
@@ -1402,6 +1443,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           </button>)}
         </>}
       </div>
+    </div>}
+
+    {tab === "chats" && !isApp && installReady && <div className="assistantPushAsk" role="region" aria-label="Install the assistant app">
+      <p><strong>Install the assistant app</strong> — notices then come from the app and open it, never a browser tab.</p>
+      <div><button type="button" className="assistantPrimary" onClick={() => void installApp()}>Install app</button><button type="button" className="assistantGhost" onClick={() => setInstallReady(false)}>Not now</button></div>
     </div>}
 
     {tab === "chats" && pushAsk && <div className="assistantPushAsk" role="region" aria-label="Phone alerts">

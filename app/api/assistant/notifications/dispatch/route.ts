@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
         const payload = JSON.stringify({
           title: String(item.title || "WTS Assistant"),
           body: String(item.body || ""),
-          url: String(item.url || "/assistant"),
+          url: new URL(String(item.url || "/assistant"), request.url).href,
           tag: String(item.kind || "wts-assistant"),
           notification_id: notificationId,
         });

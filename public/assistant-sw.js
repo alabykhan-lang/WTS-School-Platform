@@ -1,6 +1,6 @@
 /* Shows phone notices for the assistant: answer ready, and school changes. */
 
-const TAG = "wts-assistant-v2";
+const FALLBACK_TAG = "wts-assistant-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -13,9 +13,9 @@ self.addEventListener("push", (event) => {
   const title = data.title || "WTS Assistant";
   const options = {
     body: data.body || "",
-    tag: data.tag || TAG,
-    icon: "/images/logo.webp",
-    badge: "/images/logo.webp",
+    tag: data.notification_id || data.tag || FALLBACK_TAG,
+    icon: "/images/assistant-192.png",
+    badge: "/images/assistant-192.png",
     renotify: true,
     data: { url: data.url || "/assistant" },
   };
@@ -34,6 +34,7 @@ self.addEventListener("notificationclick", (event) => {
       await open.focus().catch(() => {});
       return;
     }
-    await self.clients.openWindow(url);
+    // An absolute assistant link: Chrome hands it to the installed app.
+    await self.clients.openWindow(new URL(url, self.location.origin).href);
   })());
 });

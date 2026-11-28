@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "Proprietor Assistant",
   description: "Private Way to Success school administration assistant.",
   robots: { index: false, follow: false },
+  manifest: "/assistant/manifest.webmanifest",
 };
 
 export default async function AssistantPage() {

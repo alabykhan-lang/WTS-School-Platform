@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
         p_p256dh: String(keys.p256dh || ""),
         p_auth: String(keys.auth || ""),
         p_user_agent: request.headers.get("user-agent") || "",
+        p_is_app: body?.is_app === true,
       });
       return Response.json(saved, { headers: noStoreHeaders() });
     }
