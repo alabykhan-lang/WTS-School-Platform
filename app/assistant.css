@@ -312,6 +312,7 @@
 .assistantBell:hover { background: #f7f8f7; }
 .assistantBell svg { width: 21px; height: 21px; }
 .assistantBell b { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #b3261e; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.assistantBellOff { position: absolute; bottom: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: #b3261e; border: 2px solid #fff; }
 .assistantPushAsk { flex: none; margin: 10px 14px 0; padding: 12px 13px; border: 1px solid #b9dfcd; background: #f2fbf6; border-radius: 14px; }
 .assistantPushAsk p { margin: 0 0 9px; font-size: 13px; line-height: 1.4; color: #23483a; }
 .assistantPushAsk div { display: flex; gap: 8px; }
@@ -340,7 +341,19 @@
 .assistantNoticeDetail dd { margin: 0; font-size: 13.5px; color: #24343c; }
 .assistantNoticeChanges { border: 1px solid #e6e8e6; border-radius: 12px; padding: 10px 12px; }
 .assistantNoticeChanges h4 { margin: 0 0 7px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #7b8a90; }
-.assistantNoticeChanges ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
-.assistantNoticeChanges li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: #24343c; }
-.assistantNoticeChanges li span { flex: none; color: #52646c; }
-.assistantNoticeChanges li b { color: #13222e; }
+.assistantNoticeChanges ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.assistantNoticeChanges li { font-size: 13.5px; line-height: 1.4; color: #24343c; }
+.assistantNoticeChanges li strong { font-weight: 800; color: #13222e; }
+.assistantNoticeChanges li span { color: #52646c; }
+
+/* Notification setup */
+.assistantPushSetup { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 26px; display: flex; flex-direction: column; gap: 12px; }
+.assistantPushState { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: #13222e; padding: 12px 13px; border-radius: 12px; border: 1px solid #e3e6e4; background: #f8f9f8; }
+.assistantPushState.on { border-color: #b9dfcd; background: #f2fbf6; color: #175c42; }
+.assistantPushState.blocked, .assistantPushState.old { border-color: #f3cdc8; background: #fdf0ef; color: #a4372f; }
+.assistantPushSteps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.45; color: #24343c; }
+.assistantPushHint { margin: 0; font-size: 13px; line-height: 1.45; color: #52646c; }
+.assistantPushHint.bad { color: #a4372f; }
+.assistantPushActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistantPushActions .assistantPrimary { flex: 1 1 100%; }
+.assistantPushLink { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

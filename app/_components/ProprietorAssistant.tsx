@@ -257,6 +257,12 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const installEvent = useRef<InstallPromptEvent | null>(null);
   const [detail, setDetail] = useState<NoticeDetail | null>(null);
   const [detailNote, setDetailNote] = useState("");
+  const [noticeView, setNoticeView] = useState<"list" | "settings">("list");
+  const [perm, setPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [subscribed, setSubscribed] = useState(false);
+  const [oldApp, setOldApp] = useState(false);
+  const [testState, setTestState] = useState<"idle" | "sending" | "sent" | "fail">("idle");
+  const [testNote, setTestNote] = useState("");
   const pushTried = useRef(false);
   const [notice, setNotice] = useState("");
   const [approval, setApproval] = useState<{ token: string; summary: string; reason: string; optional: boolean } | null>(null);
@@ -404,6 +410,23 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     navigator.serviceWorker.register("/assistant-sw.js").catch(() => { /* notices fall back to the page */ });
   }, []);
 
+  // The push permission is read ahead of the tap, so the settings screen can
+  // decide in the same tap whether to ask, or to explain a stuck block.
+  useEffect(() => {
+    const read = () => {
+      setOldApp(inApp() && /;\s*wv\)/i.test(navigator.userAgent));
+      refreshPush();
+    };
+    read();
+    const onVisible = () => { if (!document.hidden) read(); };
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   // Notices also live in the app, so nothing is lost when push is off.
   useEffect(() => {
     if (!config?.person?.id) return;
@@ -533,6 +556,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   async function openDetail(notificationId: string) {
     setDetailNote("");
     setNoticeOpen(true);
+    setNoticeView("list");
     try {
       const response = await fetch(`/api/assistant/notifications?id=${encodeURIComponent(notificationId)}`, { credentials: "same-origin", cache: "no-store" });
       const value = await response.json() as { ok?: boolean; code?: string } & Partial<NoticeDetail>;
@@ -559,9 +583,19 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     return Uint8Array.from([...raw].map((char) => char.charCodeAt(0)));
   }
 
+  function refreshPush() {
+    setOldApp(inApp() && /;\s*wv\)/i.test(navigator.userAgent));
+    if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) { setPerm("unsupported"); return; }
+    setPerm(Notification.permission);
+    void navigator.serviceWorker.ready
+      .then((registration) => registration.pushManager.getSubscription())
+      .then((subscription) => setSubscribed(Boolean(subscription)))
+      .catch(() => { /* no registration yet */ });
+  }
+
   async function subscribePush() {
     const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
-    if (!publicKey || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (!publicKey || !("serviceWorker" in navigator) || !("PushManager" in window)) return false;
     try {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.getSubscription()
@@ -570,7 +604,81 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "subscribe", subscription: subscription.toJSON(), is_app: inApp() }),
       });
-    } catch { /* the in-app list still works */ }
+      setSubscribed(true);
+      return true;
+    } catch { /* the in-app list still works */ return false; }
+  }
+
+  /** Turns push on inside the tap itself: the permission prompt must not hide behind a promise. */
+  async function turnOnPush() {
+    setTestNote("");
+    if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) {
+      setPerm("unsupported");
+      return;
+    }
+    let permission = Notification.permission;
+    if (permission === "default") permission = await Notification.requestPermission();
+    setPerm(permission);
+    if (permission !== "granted") {
+      setNotify("denied");
+      if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "asked");
+      setTestNote(permission === "denied"
+        ? "The phone is blocking notices. Follow the steps below, then tap Check again."
+        : "The permission prompt was closed. Tap Turn on notifications again.");
+      return;
+    }
+    setNotify("on");
+    if (config?.person?.id) {
+      localStorage.setItem(`wts-assistant-notify:${config.person.id}`, "on");
+      localStorage.setItem(`wts-assistant-push:${config.person.id}`, "on");
+    }
+    const ok = await subscribePush();
+    setTestNote(ok ? "Notifications are on. Send a test to check." : "The permission is on but this device did not register. Try again, or reopen the app.");
+  }
+
+  async function turnOffPush() {
+    setTestNote("");
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await fetch("/api/assistant/notifications", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "unsubscribe", endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe().catch(() => null);
+      }
+    } catch { /* the server prunes a dead one */ }
+    setSubscribed(false);
+    setNotify("off");
+    if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "off");
+    setTestNote("Notifications are off on this device. The bell still keeps every notice.");
+  }
+
+  async function sendTest() {
+    if (testState === "sending") return;
+    setTestState("sending");
+    setTestNote("");
+    try {
+      const response = await fetch("/api/assistant/notifications", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test" }),
+      });
+      const value = await response.json() as { ok?: boolean; code?: string; devices?: number; pushed?: boolean };
+      if (value?.ok && value.pushed) {
+        setTestState("sent");
+        setTestNote("Sent. The notice should arrive on this phone within a few seconds, from the app.");
+        void loadNotices();
+        return;
+      }
+      setTestState("fail");
+      setTestNote(value?.code === "ASSISTANT_NO_DEVICE"
+        ? "No device is registered yet — tap Turn on notifications first."
+        : "The phone service did not accept the test. Check the phone is online and has the app open once.");
+    } catch {
+      setTestState("fail");
+      setTestNote("The test did not send. Check the connection and try again.");
+    }
   }
 
   async function allowPush() {
@@ -578,7 +686,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "asked");
     let permission = Notification.permission;
     if (permission === "default") permission = await Notification.requestPermission();
-    if (permission !== "granted") { setNotify("denied"); setNotice("The browser blocked notices. Allow them in the site settings."); return; }
+    if (permission !== "granted") { setNotify("denied"); setNotice("The phone blocked notices. Open the bell to see the steps."); return; }
     setNotify("on");
     if (config?.person?.id) {
       localStorage.setItem(`wts-assistant-notify:${config.person.id}`, "on");
@@ -1391,6 +1499,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const title = tab === "chats" ? `Good day, ${name}` : tab === "models" && showModels ? "Models" : "Usage";
   const invite = (text: string) => { setTab("chats"); void send(undefined, text); };
 
+  const pushStatus: "unsupported" | "old" | "blocked" | "on" | "ready" | "off" =
+    oldApp ? "old"
+      : perm === "unsupported" ? "unsupported"
+        : perm === "denied" ? "blocked"
+          : perm === "granted" ? (subscribed ? "on" : "ready")
+            : "off";
+  const mark = (component: string | null) => !component ? "Mark" : /^ca/i.test(component) ? component.toUpperCase() : component.replace(/^./, (letter) => letter.toUpperCase());
+
   return <main className="assistantShell">
     <header className="assistantTopbar">
       <button className="assistantMenu" type="button" aria-label="Open chats" onClick={() => setDrawer((open) => !open)}><i/></button>
@@ -1399,20 +1515,64 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <h1>{title}</h1>
       </div>
       <div className="assistantTopActions">
-        <button type="button" className="assistantBell" onClick={() => setNoticeOpen(true)} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
+        <button type="button" className="assistantBell" onClick={() => { setNoticeOpen(true); setNoticeView(pushStatus === "on" ? "list" : "settings"); }} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
           {!!unread && <b>{unread > 9 ? "9+" : unread}</b>}
+          {pushStatus !== "on" && <i className="assistantBellOff"/>}
         </button>
       </div>
     </header>
 
     {noticeOpen && <div className="assistantNoticeSheet" role="dialog" aria-label="Notices">
       <div className="assistantNoticeHead">
-        <h2>Notices</h2>
-        <button type="button" className="assistantGhost" onClick={() => void readAll()}>Mark all read</button>
+        <h2>{noticeView === "settings" ? "Notifications" : "Notices"}</h2>
+        {noticeView === "list" && <>
+          <button type="button" className="assistantGhost" onClick={() => setNoticeView("settings")}>Settings</button>
+          {!!unread && <button type="button" className="assistantGhost" onClick={() => void readAll()}>Mark all read</button>}
+        </>}
         <button type="button" className="assistantGhost" onClick={() => setNoticeOpen(false)}>Close</button>
       </div>
-      <div className="assistantNoticeList">
+      {noticeView === "settings" && <div className="assistantPushSetup">
+        <p className={`assistantPushState ${pushStatus}`}>
+          {pushStatus === "on" && "Notifications are on for this device."}
+          {pushStatus === "ready" && "Notifications are allowed, but this device is not registered yet."}
+          {pushStatus === "off" && "Notifications are off for this device."}
+          {pushStatus === "blocked" && "The phone is blocking notifications for the app."}
+          {pushStatus === "old" && "This is an old app build, so notices cannot come from it."}
+          {pushStatus === "unsupported" && "This browser cannot show app notices. The list below still keeps every notice."}
+        </p>
+
+        {pushStatus === "old" && <ol className="assistantPushSteps">
+          <li>Close the app.</li>
+          <li>Uninstall <strong>WTS Proprietor Assistant</strong> from the phone.</li>
+          <li>Open the install page below and install version 1.1.0.</li>
+          <li>Sign in, then open this bell and tap <strong>Turn on notifications</strong>.</li>
+        </ol>}
+        {pushStatus === "old" && <a className="assistantPushLink" href="/assistant-app">Open the install page</a>}
+
+        {pushStatus === "blocked" && <ol className="assistantPushSteps">
+          <li>Open the phone&apos;s <strong>Settings</strong>.</li>
+          <li>Go to <strong>Apps → WTS Proprietor Assistant → Notifications</strong>.</li>
+          <li>Turn <strong>Allow notifications</strong> on.</li>
+          <li>Come back here and tap <strong>Check again</strong>, then <strong>Send test</strong>.</li>
+        </ol>}
+        {pushStatus === "blocked" && <p className="assistantPushHint">If WTS Proprietor Assistant is not in the app list, the old app is still installed — uninstall it and install version 1.1.0 from the install page.</p>}
+
+        {pushStatus === "unsupported" && <p className="assistantPushHint">On the phone, open the app or Chrome and finish the setup there.</p>}
+
+        <div className="assistantPushActions">
+          {(pushStatus === "off" || pushStatus === "blocked") && <button type="button" className="assistantPrimary" onClick={() => void turnOnPush()}>{pushStatus === "blocked" ? "Try again" : "Turn on notifications"}</button>}
+          {pushStatus === "ready" && <button type="button" className="assistantPrimary" onClick={() => void subscribePush()}>Finish setup</button>}
+          {pushStatus === "on" && <button type="button" className="assistantPrimary" onClick={() => void sendTest()} disabled={testState === "sending"}>{testState === "sending" ? "Sending…" : "Send test notification"}</button>}
+          {(pushStatus === "blocked" || pushStatus === "old" || pushStatus === "ready") && <button type="button" className="assistantGhost" onClick={refreshPush}>Check again</button>}
+          {pushStatus === "on" && <button type="button" className="assistantGhost" onClick={() => void turnOffPush()}>Turn off</button>}
+          <a className="assistantGhost assistantPushLink" href="/assistant-app">Install page</a>
+        </div>
+        {!!testNote && <p className={`assistantPushHint ${testState === "fail" ? "bad" : ""}`} role="status">{testNote}</p>}
+        {pushStatus === "on" && <p className="assistantPushHint">The test comes from the app and opens this notice. If it does not arrive, check the phone is online and not in battery-saver for the app.</p>}
+        <button type="button" className="assistantGhost assistantNoticeBack" onClick={() => setNoticeView("list")}>← All notices</button>
+      </div>}
+      {noticeView === "list" && <div className="assistantNoticeList">
         {detail ? <>
           <button type="button" className="assistantGhost assistantNoticeBack" onClick={() => setDetail(null)}>← All notices</button>
           <article className="assistantNoticeDetail">
@@ -1428,9 +1588,12 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
             </dl>
             {detail.changes.length > 0 && <div className="assistantNoticeChanges">
               <h4>What was recorded</h4>
-              <ul>{detail.changes.map((entry, index) => <li key={`${entry.student}-${entry.component}-${index}`}>
-                <strong>{entry.student}</strong>
-                <span>{entry.component ? entry.component.replace(/^ca/, "CA").replace(/^exam$/i, "Exam") : "Mark"}: {entry.old === null || entry.old === undefined ? "blank" : entry.old} → <b>{entry.new === null || entry.new === undefined ? "blank" : entry.new}</b></span>
+              <ul>{Object.entries(detail.changes.reduce<Record<string, NoticeDetail["changes"]>>((all, entry) => {
+                (all[entry.student] ||= []).push(entry);
+                return all;
+              }, {})).map(([student, fields]) => <li key={student}>
+                <strong>{student}</strong>
+                <span> — {fields.map((field) => `${mark(field.component)}: ${field.old === null || field.old === undefined ? "" : `${field.old} → `}${field.new === null || field.new === undefined ? "blank" : field.new}`).join(", ")}</span>
               </li>)}</ul>
             </div>}
           </article>
@@ -1442,7 +1605,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
             <span>{item.body}</span>
           </button>)}
         </>}
-      </div>
+      </div>}
     </div>}
 
     {tab === "chats" && !isApp && installReady && <div className="assistantPushAsk" role="region" aria-label="Install the assistant app">

@@ -64,6 +64,22 @@ export async function POST(request: NextRequest) {
       return Response.json(saved, { headers: noStoreHeaders() });
     }
 
+    if (action === "test") {
+      const made = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_test_notification", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+      });
+      if (!made?.ok) return Response.json(made || { ok: false, code: "ASSISTANT_TEST_FAILED" }, { headers: noStoreHeaders() });
+      if (Number(made.devices || 0) === 0) {
+        return Response.json({ ...made, pushed: false, code: "ASSISTANT_NO_DEVICE" }, { headers: noStoreHeaders() });
+      }
+      // Drain now, so the test lands while the proprietor is still looking.
+      const drained = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_notification_dispatch", { p_limit: 50 });
+      const items = Array.isArray(drained?.items) ? drained.items as Record<string, unknown>[] : [];
+      const ran = items.some((item) => item.notification_id === made.notification_id);
+      return Response.json({ ...made, pushed: ran }, { headers: noStoreHeaders() });
+    }
+
     if (action === "read") {
       const saved = await callPrivilegedRpc("school_assistant_notifications_read", {
         p_session_id: current.id,
