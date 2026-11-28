@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const route = await readFile(new URL("../app/api/assistant/route.ts", import.meta.url), "utf8");
+const route = await readFile(new URL("../app/api/assistant/engine.ts", import.meta.url), "utf8");
+const handlers = await readFile(new URL("../app/api/assistant/route.ts", import.meta.url), "utf8");
+const worker = await readFile(new URL("../app/api/assistant/jobs/run/route.ts", import.meta.url), "utf8");
 const vercel = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
 
 // The turn must fit the hosting limit, not a budget the platform never grants.
-assert.match(route, /export const maxDuration = 120;/);
+assert.match(handlers, /export const maxDuration = 120;/);
 assert.equal(vercel.functions["app/api/assistant/route.ts"].maxDuration, 120);
 assert.match(route, /const MAX_TOOL_CALLS = 14;/);
 assert.match(route, /const TOOL_RESULT_CAP = 6000;/);
@@ -40,7 +42,9 @@ assert.match(route, /Never open with "Here is what the records returned"/);
 // A test turn leaves the proprietor's balance alone, and a subject can be
 // broken down on request.
 assert.match(route, /const isTestRun = body\.test === true \|\| request\.headers\.get\("x-assistant-test"\) === "1";/);
-assert.match(route, /!isAdmin && !isTestRun && payload\.ok === true/);
+assert.match(worker, /!isTestRun && payloadResult\.ok === true/);
+assert.match(route, /school_assistant_job_enqueue/);
+assert.match(route, /\/api\/assistant\/jobs\/run/);
 // Breakdown without a subject returns every subject in the one call, so the
 // model never loops one subject at a time; a named subject adds the full table.
 assert.match(route, /const breakdownOf = /);
@@ -86,7 +90,7 @@ assert.match(route, /guardian\.primaryPhone/);
 // A remark keeps its text and the live term, however the model names them.
 assert.match(route, /payload\.academic = text/);
 assert.match(route, /await withAcademicContext\(current, payload\)/);
-assert.match(route, /Date\.now\(\) - touched > 130000/);
+assert.match(route, /Date\.now\(\) - touched > 150000/);
 assert.match(route, /The connected school systems did not finish this request/);
 
 // Every turn carries the real class names and live term.

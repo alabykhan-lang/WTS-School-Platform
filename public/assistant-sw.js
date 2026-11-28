@@ -1,8 +1,26 @@
-/* Shows the "answer ready" notice from the assistant page itself. */
+/* Shows phone notices for the assistant: answer ready, and school changes. */
+
+const TAG = "wts-assistant-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+// A real push, so the notice arrives with the app closed.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+  const title = data.title || "WTS Assistant";
+  const options = {
+    body: data.body || "",
+    tag: data.tag || TAG,
+    icon: "/images/logo.webp",
+    badge: "/images/logo.webp",
+    renotify: true,
+    data: { url: data.url || "/assistant" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

@@ -18,6 +18,7 @@ type Person = { id?: string; full_name?: string };
 type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; person?: Person };
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
 type Job = { threadId: string; messages: Message[]; started: number; jobId?: string };
+type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
 
 const DEFAULT_URL = "https://api.deepseek.com";
 
@@ -238,6 +239,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [busy, setBusy] = useState(false);
   const [busyThread, setBusyThread] = useState("");
   const [notify, setNotify] = useState<"off" | "on" | "denied">("off");
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [pushAsk, setPushAsk] = useState(false);
+  const pushTried = useRef(false);
   const [notice, setNotice] = useState("");
   const [approval, setApproval] = useState<{ token: string; summary: string; reason: string; optional: boolean } | null>(null);
   const [waitNote, setWaitNote] = useState("");
@@ -383,6 +389,42 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (!("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/assistant-sw.js").catch(() => { /* notices fall back to the page */ });
   }, []);
+
+  // Notices also live in the app, so nothing is lost when push is off.
+  useEffect(() => {
+    if (!config?.person?.id) return;
+    void loadNotices();
+    const timer = window.setInterval(() => { if (!document.hidden) void loadNotices(); }, 60000);
+    const onFocus = () => { if (!document.hidden) void loadNotices(); };
+    window.addEventListener("focus", onFocus);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", onFocus); };
+  }, [config?.person?.id]);
+
+  // The one-time allow prompt, and a silent re-subscribe when already allowed.
+  useEffect(() => {
+    if (!config?.person?.id || !("Notification" in window) || !("PushManager" in window)) return;
+    let saved = "";
+    try { saved = localStorage.getItem(`wts-assistant-push:${config.person.id}`) || ""; } catch { /* ignore */ }
+    if (Notification.permission === "granted") {
+      setNotify("on");
+      if (!pushTried.current) { pushTried.current = true; void subscribePush(); }
+      return;
+    }
+    if (saved === "off") return;
+    if (Notification.permission === "default" && saved !== "asked") setPushAsk(true);
+  }, [config?.person?.id]);
+
+  // A tapped phone notice lands here.
+  useEffect(() => {
+    if (!notices.length) return;
+    const wanted = new URLSearchParams(window.location.search).get("notice");
+    if (!wanted) return;
+    const found = notices.find((item) => item.notification_id === wanted);
+    if (!found) return;
+    setNoticeOpen(true);
+    void readNotice(found);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [notices]);
   useEffect(() => { if (!busy && !document.hidden) document.title = baseTitle.current; }, [tab, busy]);
   useEffect(() => {
     // Wait for the saved chats, so the restarted answer lands in a real thread.
@@ -425,6 +467,104 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const activeThread = threads.find((thread) => thread.id === activeId) || threads[0];
   const name = useMemo(() => config?.person?.full_name?.split(" ")[0] || "there", [config]);
   const activeModel = settings.models.find((model) => model.id === settings.defaultModel);
+
+  async function loadNotices() {
+    try {
+      const response = await fetch("/api/assistant/notifications", { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) return;
+      const value = await response.json() as { ok?: boolean; unread?: number; items?: Notice[] };
+      if (value?.ok && Array.isArray(value.items)) {
+        setNotices(value.items);
+        setUnread(Number(value.unread || 0));
+      }
+    } catch { /* the next poll tries again */ }
+  }
+
+  async function readNotice(item: Notice) {
+    if (item.read) return;
+    setNotices((current) => current.map((entry) => entry.notification_id === item.notification_id ? { ...entry, read: true } : entry));
+    setUnread((value) => Math.max(0, value - 1));
+    void fetch("/api/assistant/notifications", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "read", notification_id: item.notification_id }),
+    }).catch(() => null);
+  }
+
+  async function readAll() {
+    setNotices((current) => current.map((entry) => ({ ...entry, read: true })));
+    setUnread(0);
+    void fetch("/api/assistant/notifications", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "read_all" }),
+    }).catch(() => null);
+  }
+
+  function openNotice(item: Notice) {
+    void readNotice(item);
+    setNoticeOpen(false);
+    const target = new URL(item.url || "/assistant", window.location.origin);
+    const chat = target.searchParams.get("chat");
+    if (chat && threads.some((thread) => thread.id === chat)) {
+      setTab("chats");
+      setActiveId(chat);
+      return;
+    }
+    setTab("chats");
+    setDraft(item.kind === "scores" && item.class_key
+      ? `Show me the scores just recorded in ${item.class_key.replace(/-/g, " ")}.`
+      : item.body);
+    window.setTimeout(() => draftRef.current?.focus(), 60);
+  }
+
+  function keyBytes(base64: string) {
+    const padded = (base64 + "=".repeat((4 - base64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(padded);
+    return Uint8Array.from([...raw].map((char) => char.charCodeAt(0)));
+  }
+
+  async function subscribePush() {
+    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+    if (!publicKey || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription()
+        || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+      await fetch("/api/assistant/notifications", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "subscribe", subscription: subscription.toJSON() }),
+      });
+    } catch { /* the in-app list still works */ }
+  }
+
+  async function allowPush() {
+    setPushAsk(false);
+    if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "asked");
+    let permission = Notification.permission;
+    if (permission === "default") permission = await Notification.requestPermission();
+    if (permission !== "granted") { setNotify("denied"); setNotice("The browser blocked notices. Allow them in the site settings."); return; }
+    setNotify("on");
+    if (config?.person?.id) {
+      localStorage.setItem(`wts-assistant-notify:${config.person.id}`, "on");
+      localStorage.setItem(`wts-assistant-push:${config.person.id}`, "on");
+    }
+    await subscribePush();
+    setNotice("Phone alerts are on.");
+  }
+
+  function laterPush() {
+    setPushAsk(false);
+    if (config?.person?.id) localStorage.setItem(`wts-assistant-push:${config.person.id}`, "off");
+  }
+
+  function when(value: string) {
+    const then = Date.parse(value);
+    if (!Number.isFinite(then)) return "";
+    const mins = Math.round((Date.now() - then) / 60000);
+    if (mins < 1) return "now";
+    if (mins < 60) return `${mins} min ago`;
+    if (mins < 1440) return `${Math.round(mins / 60)} h ago`;
+    return new Date(then).toLocaleDateString();
+  }
 
   function newChat() {
     const item: Thread = { id: crypto.randomUUID(), title: "New chat", messages: [], updatedAt: Date.now() };
@@ -1003,6 +1143,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               signal: AbortSignal.timeout(25000),
               body: JSON.stringify({
                 async: true,
+                thread_id: threadId,
                 model: settings.defaultModel,
                 messages: wire,
                 provider_key: config?.is_admin ? settings.providerKey : "",
@@ -1064,6 +1205,15 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         }
         if (value.status === "running") {
           if (typeof value.progress === "string" && value.progress) setWaitNote(value.progress);
+          // A stopped worker looks running until its heartbeat goes cold; ask the
+          // server for the next attempt rather than spinning on a dead job.
+          const beat = Date.parse(String(value.heartbeat_at || value.updated_at || ""));
+          if (Number(value.attempts || 0) < 3 && Number.isFinite(beat) && Date.now() - beat > 100000) {
+            void fetch("/api/assistant/jobs/run", {
+              method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ job_id: jobId }),
+            }).catch(() => null);
+          }
           continue;
         }
         if (value.status === "done" || value.status === "error") {
@@ -1199,7 +1349,33 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <p className="assistantEyebrow">PRIVATE ASSISTANT</p>
         <h1>{title}</h1>
       </div>
+      <div className="assistantTopActions">
+        <button type="button" className="assistantBell" onClick={() => setNoticeOpen(true)} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          {!!unread && <b>{unread > 9 ? "9+" : unread}</b>}
+        </button>
+      </div>
     </header>
+
+    {noticeOpen && <div className="assistantNoticeSheet" role="dialog" aria-label="Notices">
+      <div className="assistantNoticeHead">
+        <h2>Notices</h2>
+        <button type="button" className="assistantGhost" onClick={() => void readAll()}>Mark all read</button>
+        <button type="button" className="assistantGhost" onClick={() => setNoticeOpen(false)}>Close</button>
+      </div>
+      <div className="assistantNoticeList">
+        {!notices.length && <p className="assistantMuted">Nothing yet. School changes will appear here, and on your phone if alerts are on.</p>}
+        {notices.map((item) => <button key={item.notification_id} type="button" className={`assistantNoticeRow${item.read ? "" : " unread"}`} onClick={() => openNotice(item)}>
+          <span className="assistantNoticeMeta"><strong>{item.title}</strong><time>{when(item.created_at)}</time></span>
+          <span>{item.body}</span>
+        </button>)}
+      </div>
+    </div>}
+
+    {tab === "chats" && pushAsk && <div className="assistantPushAsk" role="region" aria-label="Phone alerts">
+      <p><strong>Get phone alerts</strong> when scores are recorded or a learner changes — even with the app closed.</p>
+      <div><button type="button" className="assistantPrimary" onClick={() => void allowPush()}>Allow notifications</button><button type="button" className="assistantGhost" onClick={laterPush}>Not now</button></div>
+    </div>}
 
     {tab === "chats" && <>
       <div className="assistantConversation">

@@ -1,0 +1,75 @@
+import { NextRequest } from "next/server";
+import { callPrivilegedRpc, isSameOrigin, noStoreHeaders, resultErrorResponse } from "../../identity/_lib";
+import { currentSession } from "../engine";
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+export const dynamic = "force-dynamic";
+
+/** The bell list and the push subscription for the signed-in proprietor. */
+export async function GET(request: NextRequest) {
+  try {
+    const current = await currentSession(request);
+    const listed = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_notifications_list", {
+      p_session_id: current.id,
+      p_session_secret: current.secret,
+      p_limit: 40,
+    });
+    return Response.json(listed, { headers: noStoreHeaders() });
+  } catch (caught) {
+    return resultErrorResponse(caught);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    if (!isSameOrigin(request)) return Response.json({ ok: false, code: "ORIGIN_NOT_ALLOWED" }, { status: 403, headers: noStoreHeaders() });
+    const current = await currentSession(request);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const action = String(body?.action || "");
+
+    if (action === "subscribe") {
+      const subscription = (body?.subscription || {}) as Record<string, unknown>;
+      const keys = (subscription.keys || {}) as Record<string, unknown>;
+      const saved = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_push_subscribe", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+        p_endpoint: String(subscription.endpoint || ""),
+        p_p256dh: String(keys.p256dh || ""),
+        p_auth: String(keys.auth || ""),
+        p_user_agent: request.headers.get("user-agent") || "",
+      });
+      return Response.json(saved, { headers: noStoreHeaders() });
+    }
+
+    if (action === "unsubscribe") {
+      const saved = await callPrivilegedRpc("school_assistant_push_unsubscribe", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+        p_endpoint: String(body?.endpoint || ""),
+      });
+      return Response.json(saved, { headers: noStoreHeaders() });
+    }
+
+    if (action === "read") {
+      const saved = await callPrivilegedRpc("school_assistant_notifications_read", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+        p_notification_id: String(body?.notification_id || ""),
+      });
+      return Response.json(saved, { headers: noStoreHeaders() });
+    }
+
+    if (action === "read_all") {
+      const saved = await callPrivilegedRpc("school_assistant_notifications_read_all", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+      });
+      return Response.json(saved, { headers: noStoreHeaders() });
+    }
+
+    return Response.json({ ok: false, code: "ASSISTANT_NOTIFY_ACTION_INVALID" }, { status: 400, headers: noStoreHeaders() });
+  } catch (caught) {
+    return resultErrorResponse(caught);
+  }
+}
