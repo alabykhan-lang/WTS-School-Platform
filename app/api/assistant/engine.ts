@@ -666,7 +666,7 @@ export const tools = [
   { type: "function", function: { name: "staff_directory", description: "Read the staff directory and active assignments.", parameters: { type: "object", properties: { search: { type: "string" } } } } },
   { type: "function", function: { name: "results_read", description: "Read information available to the signed-in proprietor in the Results Portal. Use for results, marks, subject lists, publication, traits, remarks, fees, class rosters, and report-card context. The portal applies the account's permissions and class scope. For class performance, pass/fail, coverage, averages, or rankings, use class_analysis so the complete class is read and summarized in one call.", parameters: { type: "object", required: ["resource"], properties: { resource: { type: "string", enum: ["classes", "fees", "published_subjects", "remarks", "result_summary", "scores", "students", "subjects", "traits"] }, classKey: { type: "string" }, studentId: { type: "string" }, subjectIndex: { type: "integer" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
   { type: "function", function: { name: "class_analysis", description: "One call gives a complete class analysis from the Results Portal: coverage, per-subject pass/fail rates, per-subject top performers, and the overall top and bottom order. It reads the whole class once and does the arithmetic on the server. Use it for every class performance question and call it only once per class. Omit classKey to compare every class on its average and pass rate in this one call. basis defaults to current, which uses every mark recorded so far and compares percentages so a learner whose exam is not entered yet still ranks; name a basis only when the proprietor asks to grade on that part alone. Pass subject only for exactly one subject; topN changes how many leaders are returned; includeMissing names learners with nothing on the chosen basis, and for a whole-school call it also gives learnersWithNoExamMarkAtAll and per-class examGapsBySubject; breakdown true adds a simple per-subject breakdown (bands, component averages, strongest and weakest) for every subject in this one call, so use it alone for 'break it down'; add subject only for one named subject, which also returns the full table. list true returns the whole score sheet in the same call, for requests to list every score. source true adds sourceTable, the exact marks behind every ranked learner, for 'show me the source table' or a spot check.", parameters: { type: "object", properties: { classKey: { type: "string", description: "The class to analyse. Leave it out for a whole-school comparison" }, basis: { type: "string", enum: ["current", "ca", "ca1", "ca2", "ca3", "exam"], description: "current = every recorded mark (default); ca = all continuous assessment; ca1, ca2, ca3 = that single CA; exam = exam only" }, subject: { type: "string", description: "Subject name or stored index, for one subject only" }, topN: { type: "integer" }, classes: { type: "array", items: { type: "string" }, description: "Class labels to compare, when the question names them; leave out for the whole school" }, coverage: { type: "boolean", description: "Order the comparison by how much of the exam is in rather than by average" }, includeMissing: { type: "boolean" }, breakdown: { type: "boolean", description: "Add the simple breakdown for every subject at once. With a single subject named, also return that subject's full table" }, list: { type: "boolean", description: "Return every learner's marks for every subject analysed, as the whole score sheet" }, source: { type: "boolean", description: "Add sourceTable: the exact recorded marks, percent and total behind each ranked learner, so a figure can be checked" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
-  { type: "function", function: { name: "results_history", description: "Read prior terms and sessions the signed-in proprietor can access in the Results Portal. Use for historical comparisons; the portal enforces the account's access.", parameters: { type: "object", properties: { classKey: { type: "string" }, studentId: { type: "string" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
+  { type: "function", function: { name: "results_history", description: "Read earlier sessions and closed terms in the Results Portal, read-only. Every archived or closed term and every past session is readable, the same as the live one. Use resource contexts first when you need the real list of past sessions and terms; use resource enrollments with studentId for the class a learner was in each session, so a comparison follows the learner across classes; then use resource scores (or traits, remarks, fees) with studentId, academicSession and term and the class comes from the learner's enrollment, or pass classKey too. Use resource students or graduates for a past session roster.", parameters: { type: "object", required: [], properties: { resource: { type: "string", enum: ["contexts", "enrollments", "scores", "traits", "remarks", "fees", "subjects", "students", "graduates"], description: "contexts = the past sessions and terms; enrollments = a learner's class per session; the rest read that record for one session and term" }, classKey: { type: "string" }, studentId: { type: "string" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
   {
     type: "function",
     function: {
@@ -724,7 +724,10 @@ CLASS AND RESULT ANALYSIS
 - "Show me the source table", "where does that come from" or any spot check: call class_analysis once with source true and print only the rows behind the figure in question, as a table in sourceTableColumns order with the Percent column and its % sign.
 - If asked how a figure or a ranking is worked out, answer in one plain sentence — the pass mark, or the percentage of recorded marks. The page /assistant/method holds the same rule if they want it written out.
 - Use results_read for a single record, one pupil's marks, traits, remarks or fees, and never for whole-class statistics.
-- Use results_history only for prior terms and sessions the proprietor can already see.
+- Earlier sessions and closed terms are readable read-only, exactly like the live one. "Since last session", "over the years", "compare with 1st term", "last term" and every historical comparison go through results_history, never a guess and never "it did not come back".
+- A learner moves up a class each session, so a comparison follows the learner, not today's class: call results_history with studentId and resource enrollments to get their class per session, then resource scores with that academicSession, the term and the same studentId. The class comes from the enrollment.
+- The term order inside a session matters: read each earlier term on its own, closed or not, before reporting a trend. Never say a closed term is unavailable.
+- results_history resource contexts lists the past sessions and terms; use it before naming a session or term the proprietor did not give.
 - A report card is report_card, for the named pupil. Do not build cards to answer a class statistic.
 
 OTHER SYSTEM WORK
@@ -1871,6 +1874,13 @@ export async function runTool(name: string, args: Record<string, unknown>, curre
       return slim(read);
     }
     case "results_history": {
+      // The portal lists the past contexts and reads their data; without a named
+      // resource a dated call means marks, so the list is never handed back in
+      // place of the marks that were asked for.
+      const resource = String(args.resource || (args.term || args.academicSession ? "scores" : "contexts"));
+      if (!["contexts", "enrollments", "scores", "traits", "remarks", "fees", "subjects", "students", "graduates"].includes(resource)) {
+        return { ok: false, code: "RESULT_HISTORY_RESOURCE_INVALID", hint: "Use contexts, enrollments, scores, traits, remarks, fees, subjects, students or graduates." };
+      }
       const payload = await withAcademicContext(current, {
         class_key: args.classKey ? classKeyOf(args.classKey) : undefined,
         student_id: args.studentId,
@@ -1878,7 +1888,16 @@ export async function runTool(name: string, args: Record<string, unknown>, curre
         academic_session: args.academicSession,
       });
       const call = await openResults(current);
-      return slim(await call("history.read", payload));
+      if (resource === "contexts") return slim(await call("history.read", {}));
+      const read = await call(`history.${resource}`, payload);
+      if (read?.ok === true && resource === "enrollments") {
+        read.hint = "Pick the session to compare, then call results_history with resource scores, that academicSession, the term and the studentId. The class comes from the enrollment.";
+      } else if (read?.ok === true && Array.isArray(read.rows) && !read.rows.length) {
+        read.hint = "Read rows are empty for this session and term. Check the term, or call resource contexts for the real list. A learner's class was different in a past session, so pass studentId and let the enrollment choose the class.";
+      } else if (read?.ok !== true && !read?.hint) {
+        read.hint = "History is read-only and covers closed terms. Check the academicSession and term, or call resource contexts for the real list.";
+      }
+      return slim(read);
     }
     case "results_request": {
       const action = String(args.action || "");

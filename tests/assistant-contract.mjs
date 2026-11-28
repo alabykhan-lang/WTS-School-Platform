@@ -284,3 +284,14 @@ assert.match(ui, /pushManager\.subscribe/);
 const dispatch = await readFile(new URL("../app/api/assistant/notifications/dispatch/route.ts", import.meta.url), "utf8");
 assert.match(dispatch, /ASSISTANT_TICK_SECRET/);
 assert.match(dispatch, /webpush\.sendNotification/);
+
+// A notice opens its own detail, and history reads closed sessions through
+// the enrolment rather than today's class.
+assert.match(ui, /assistantNoticeDetail/);
+assert.match(ui, /notifications\?id=/);
+assert.doesNotMatch(ui, /setDraft\(item\.body\)/);
+const notifyRoute = await readFile(new URL("../app/api/assistant/notifications/route.ts", import.meta.url), "utf8");
+assert.match(notifyRoute, /school_assistant_notification_detail/);
+assert.match(route, /history\.\$\{resource\}/);
+assert.match(route, /resource === "enrollments"/);
+assert.match(route, /closed terms are readable read-only/);

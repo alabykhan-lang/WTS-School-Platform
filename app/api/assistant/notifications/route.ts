@@ -6,10 +6,22 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
-/** The bell list and the push subscription for the signed-in proprietor. */
+/** The bell list, one notice's full detail, and the push subscription. */
 export async function GET(request: NextRequest) {
   try {
     const current = await currentSession(request);
+    const wanted = request.nextUrl.searchParams.get("id") || "";
+    if (wanted) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(wanted)) {
+        return Response.json({ ok: false, code: "ASSISTANT_NOTICE_NOT_FOUND" }, { status: 200, headers: noStoreHeaders() });
+      }
+      const detail = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_notification_detail", {
+        p_session_id: current.id,
+        p_session_secret: current.secret,
+        p_notification_id: wanted,
+      });
+      return Response.json(detail, { headers: noStoreHeaders() });
+    }
     const listed = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_notifications_list", {
       p_session_id: current.id,
       p_session_secret: current.secret,

@@ -19,6 +19,7 @@ type AssistantConfig = { configured: boolean; models: Model[]; default_model: st
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
 type Job = { threadId: string; messages: Message[]; started: number; jobId?: string };
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
+type NoticeDetail = { notification_id: string; kind: string; title: string; body: string; created_at: string; class_label?: string | null; subject?: string | null; session?: string | null; term?: string | null; actor?: string | null; learners: { id: string; name: string; admno?: string | null }[]; changes: { student: string; component: string | null; old: number | null; new: number | null }[] };
 
 const DEFAULT_URL = "https://api.deepseek.com";
 
@@ -243,6 +244,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [unread, setUnread] = useState(0);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [pushAsk, setPushAsk] = useState(false);
+  const [detail, setDetail] = useState<NoticeDetail | null>(null);
+  const [detailNote, setDetailNote] = useState("");
   const pushTried = useRef(false);
   const [notice, setNotice] = useState("");
   const [approval, setApproval] = useState<{ token: string; summary: string; reason: string; optional: boolean } | null>(null);
@@ -414,17 +417,15 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (Notification.permission === "default" && saved !== "asked") setPushAsk(true);
   }, [config?.person?.id]);
 
-  // A tapped phone notice lands here.
+  // A tapped phone notice lands on its detail straight from the link, even
+  // before the list has loaded and even if the list has scrolled past it.
   useEffect(() => {
-    if (!notices.length) return;
     const wanted = new URLSearchParams(window.location.search).get("notice");
     if (!wanted) return;
-    const found = notices.find((item) => item.notification_id === wanted);
-    if (!found) return;
-    setNoticeOpen(true);
-    void readNotice(found);
     window.history.replaceState(null, "", window.location.pathname);
-  }, [notices]);
+    setNoticeOpen(true);
+    void openDetail(wanted);
+  }, []);
   useEffect(() => { if (!busy && !document.hidden) document.title = baseTitle.current; }, [tab, busy]);
   useEffect(() => {
     // Wait for the saved chats, so the restarted answer lands in a real thread.
@@ -499,21 +500,28 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     }).catch(() => null);
   }
 
+  /** A notice opens its own detail; nothing goes into the composer. */
+  async function openDetail(notificationId: string) {
+    setDetailNote("");
+    setNoticeOpen(true);
+    try {
+      const response = await fetch(`/api/assistant/notifications?id=${encodeURIComponent(notificationId)}`, { credentials: "same-origin", cache: "no-store" });
+      const value = await response.json() as { ok?: boolean; code?: string } & Partial<NoticeDetail>;
+      if (value?.ok && value.notification_id) {
+        setDetail(value as NoticeDetail);
+        setNotices((current) => current.map((entry) => entry.notification_id === notificationId ? { ...entry, read: true } : entry));
+        setUnread((count) => Math.max(0, count - (notices.find((entry) => entry.notification_id === notificationId)?.read ? 0 : 1)));
+        return;
+      }
+      setDetailNote(value?.code === "ASSISTANT_NOTICE_NOT_FOUND" ? "That notice has gone. The list below is current." : "The detail did not load. Try the notice again.");
+    } catch {
+      setDetailNote("The detail did not load. Try the notice again.");
+    }
+  }
+
   function openNotice(item: Notice) {
     void readNotice(item);
-    setNoticeOpen(false);
-    const target = new URL(item.url || "/assistant", window.location.origin);
-    const chat = target.searchParams.get("chat");
-    if (chat && threads.some((thread) => thread.id === chat)) {
-      setTab("chats");
-      setActiveId(chat);
-      return;
-    }
-    setTab("chats");
-    setDraft(item.kind === "scores" && item.class_key
-      ? `Show me the scores just recorded in ${item.class_key.replace(/-/g, " ")}.`
-      : item.body);
-    window.setTimeout(() => draftRef.current?.focus(), 60);
+    void openDetail(item.notification_id);
   }
 
   function keyBytes(base64: string) {
@@ -1364,11 +1372,35 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <button type="button" className="assistantGhost" onClick={() => setNoticeOpen(false)}>Close</button>
       </div>
       <div className="assistantNoticeList">
-        {!notices.length && <p className="assistantMuted">Nothing yet. School changes will appear here, and on your phone if alerts are on.</p>}
-        {notices.map((item) => <button key={item.notification_id} type="button" className={`assistantNoticeRow${item.read ? "" : " unread"}`} onClick={() => openNotice(item)}>
-          <span className="assistantNoticeMeta"><strong>{item.title}</strong><time>{when(item.created_at)}</time></span>
-          <span>{item.body}</span>
-        </button>)}
+        {detail ? <>
+          <button type="button" className="assistantGhost assistantNoticeBack" onClick={() => setDetail(null)}>← All notices</button>
+          <article className="assistantNoticeDetail">
+            <h3>{detail.title}</h3>
+            <p className="assistantNoticeWhen">{detail.actor ? `By ${detail.actor} · ` : ""}{new Date(detail.created_at).toLocaleString()}</p>
+            <p className="assistantNoticeWhat">{detail.body}</p>
+            <dl>
+              {detail.class_label && <><dt>Class</dt><dd>{detail.class_label}</dd></>}
+              {detail.subject && <><dt>Subject</dt><dd>{detail.subject}</dd></>}
+              {detail.session && <><dt>Session</dt><dd>{detail.term ? `${detail.term} · ${detail.session}` : detail.session}</dd></>}
+              <dt>{detail.learners.length === 1 ? "Learner" : "Learners"}</dt>
+              <dd>{detail.learners.length ? detail.learners.map((entry) => entry.name).join(", ") : "—"}</dd>
+            </dl>
+            {detail.changes.length > 0 && <div className="assistantNoticeChanges">
+              <h4>What was recorded</h4>
+              <ul>{detail.changes.map((entry, index) => <li key={`${entry.student}-${entry.component}-${index}`}>
+                <strong>{entry.student}</strong>
+                <span>{entry.component ? entry.component.replace(/^ca/, "CA") : "Mark"}: {entry.old === null || entry.old === undefined ? "blank" : entry.old} → <b>{entry.new === null || entry.new === undefined ? "blank" : entry.new}</b></span>
+              </li>)}</ul>
+            </div>}
+          </article>
+        </> : <>
+          {!!detailNote && <p className="assistantNoticeNote">{detailNote}</p>}
+          {!notices.length && <p className="assistantMuted">Nothing yet. School changes will appear here, and on your phone if alerts are on.</p>}
+          {notices.map((item) => <button key={item.notification_id} type="button" className={`assistantNoticeRow${item.read ? "" : " unread"}`} onClick={() => openNotice(item)}>
+            <span className="assistantNoticeMeta"><strong>{item.title}</strong><time>{when(item.created_at)}</time></span>
+            <span>{item.body}</span>
+          </button>)}
+        </>}
       </div>
     </div>}
 
