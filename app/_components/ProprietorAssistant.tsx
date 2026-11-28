@@ -1389,7 +1389,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               <h4>What was recorded</h4>
               <ul>{detail.changes.map((entry, index) => <li key={`${entry.student}-${entry.component}-${index}`}>
                 <strong>{entry.student}</strong>
-                <span>{entry.component ? entry.component.replace(/^ca/, "CA") : "Mark"}: {entry.old === null || entry.old === undefined ? "blank" : entry.old} → <b>{entry.new === null || entry.new === undefined ? "blank" : entry.new}</b></span>
+                <span>{entry.component ? entry.component.replace(/^ca/, "CA").replace(/^exam$/i, "Exam") : "Mark"}: {entry.old === null || entry.old === undefined ? "blank" : entry.old} → <b>{entry.new === null || entry.new === undefined ? "blank" : entry.new}</b></span>
               </li>)}</ul>
             </div>}
           </article>
