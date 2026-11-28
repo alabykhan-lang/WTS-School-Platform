@@ -1528,7 +1528,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <h2>{noticeView === "settings" ? "Notifications" : "Notices"}</h2>
         {noticeView === "list" && <>
           <button type="button" className="assistantGhost" onClick={() => setNoticeView("settings")}>Settings</button>
-          {!!unread && <button type="button" className="assistantGhost" onClick={() => void readAll()}>Mark all read</button>}
+          {!!unread && <button type="button" className="assistantGhost" onClick={() => void readAll()}>Read all</button>}
         </>}
         <button type="button" className="assistantGhost" onClick={() => setNoticeOpen(false)}>Close</button>
       </div>
