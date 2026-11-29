@@ -1381,7 +1381,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       if (!files.length) return { role: message.role, content: message.content };
       const blocks = files.map((file) => {
         const head = file.kind === "photo" ? `[Photo attached: "${file.name}"]` : file.kind === "file" ? `[File attached: "${file.name}"]` : `[Recording sheet "${file.name}"]`;
-        const body = file.text ? file.kind === "photo" ? `\n[Text read from the photo]\n${file.text}` : `\n${file.text}` : "";
+        const body = file.text ? file.kind === "photo" ? `\n[Text read from the photo]\n${file.text}` : `\n${file.text}` : file.failed ? "\n[This one could not be read]" : "";
         return `${head}${body}`;
       });
       return { role: message.role, content: `${message.content}\n\n${blocks.join("\n\n")}` };
