@@ -5,5 +5,7 @@
         <item name="android:navigationBarColor">#092746</item>
         <item name="android:colorAccent">#0f7c5c</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- Brand colour behind the first frame, so the launch is never a white void. -->
+        <item name="android:windowBackground">#092746</item>
     </style>
 </resources>

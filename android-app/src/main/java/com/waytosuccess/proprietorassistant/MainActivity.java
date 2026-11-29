@@ -2,48 +2,121 @@ package com.waytosuccess.proprietorassistant;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
+import android.view.ViewGroup;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.browser.customtabs.CustomTabsCallback;
+import androidx.browser.customtabs.CustomTabsClient;
+import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.browser.customtabs.CustomTabsService;
+import androidx.browser.customtabs.CustomTabsServiceConnection;
+import androidx.browser.customtabs.CustomTabsSession;
 import androidx.browser.trusted.TrustedWebActivityDisplayMode;
 import androidx.browser.trusted.TrustedWebActivityIntent;
 import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The proprietor assistant as a Trusted Web Activity.
  *
- * Chrome renders the assistant page, so web push works and a tapped notice
- * can open this app at that notice instead of a browser tab. Digital Asset
- * Links on the site prove the app owns the address, which is what lets Chrome
- * hand the link to this activity.
+ * Chrome renders the assistant page, so web push works and a tapped notice can
+ * open this app at that notice instead of a browser tab. Digital Asset Links on
+ * the site prove the app owns the address, which is what lets Chrome hand the
+ * link to this activity.
  *
- * Every launch step has a fallback with its own catch, ending in a plain
- * screen with the address, so a phone without Chrome can never close the app
- * with nothing on screen.
+ * Three faults in the earlier builds all ended as "white window, dims, closes":
+ *
+ *  1. {@code TrustedWebActivityIntentBuilder.build(null)} throws
+ *     "CustomTabsSession is required for launching a TWA", so the TWA was never
+ *     launched and the activity fell through to a bare tab.
+ *  2. Target 30+ hides other apps unless they are declared. Without the
+ *     {@code <queries>} element in the manifest the Custom Tabs lookup returned
+ *     nothing, so there was no browser to make a session with and it fell
+ *     through again.
+ *  3. The fallback then started an {@code https} intent with no package. That
+ *     address also matches this activity's own VIEW filter, so Android resolved
+ *     it back into this activity, which called {@code finish()} again, over and
+ *     over, emptying the task each time. White, dim, gone.
+ *
+ * So: only ever start a URL intent with an explicit browser package, give a slow
+ * device a second chance, and if no browser can be had at all show the page in
+ * an in-app WebView instead of closing.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "wts-school-platform.vercel.app";
     private static final String HOME = "https://" + HOST + "/assistant";
+    private static final String TAG = "WTS-TWA";
+
+    /** How long one browser may take to hand over a session before the next is tried. */
+    private static final long FIRST_TIMEOUT_MS = 6000;
+    /** A cold start of the browser itself can take far longer than that; the second pass waits. */
+    private static final long SECOND_TIMEOUT_MS = 20000;
+    /** onCreate re-entries in this process. More than this means we are bouncing. */
+    private static int entries;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private CustomTabsServiceConnection boundConnection;
+    private Uri target;
+    private boolean trustedLaunched;
+    private boolean showingPage;
+    /** The browser that answered. Our own filter also matches the address, so
+     *  every outbound intent names it explicitly or it bounces straight back. */
+    private String browserPackage;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Uri target = trustedTarget(getIntent() == null ? null : getIntent().getData());
-        launch(target, true);
+        entries++;
+        target = trustedTarget(getIntent() == null ? null : getIntent().getData());
+        if (entries > 3) {
+            Log.i(TAG, "onCreate, bouncing, show in-app page");
+            showPage(target);
+            return;
+        }
+        Log.i(TAG, "onCreate " + entries);
+        start(target);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        Uri target = trustedTarget(intent == null ? null : intent.getData());
-        if (target != null) launch(target, false);
+        Uri next = trustedTarget(intent == null ? null : intent.getData());
+        if (next == null) return;
+        target = next;
+        if (showingPage) {
+            showPage(next);
+            return;
+        }
+        if (trustedLaunched) {
+            launchTrustedAgain();
+            return;
+        }
+        start(next);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        unbind();
+        super.onDestroy();
     }
 
     /** Only an assistant link on the school host is followed inside the app. */
@@ -54,40 +127,243 @@ public class MainActivity extends Activity {
         return host && path.startsWith("/assistant") ? data : Uri.parse(HOME);
     }
 
-    private void launch(Uri target, boolean first) {
-        TrustedWebActivityIntentBuilder builder = new TrustedWebActivityIntentBuilder(target)
+    /**
+     * Ask every browser that offers Custom Tabs, twice, for a session good enough
+     * to launch a Trusted Web Activity. If none can, show the page in-app.
+     */
+    private void start(Uri url) {
+        List<String> browsers = customTabBrowsers();
+        Log.i(TAG, "start " + url + " browsers=" + browsers);
+        if (browsers.isEmpty()) {
+            showPage(url);
+            return;
+        }
+        browserPackage = browsers.get(0);
+        connectTrusted(url, browsers, 0, 0);
+    }
+
+    private List<String> customTabBrowsers() {
+        List<String> packages = new ArrayList<>();
+        Intent service = new Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION);
+        for (ResolveInfo info : getPackageManager().queryIntentServices(service, 0)) {
+            String name = info.serviceInfo == null ? null : info.serviceInfo.packageName;
+            if (name != null && !packages.contains(name)) packages.add(name);
+        }
+        return packages;
+    }
+
+    private void connectTrusted(final Uri url, final List<String> browsers, final int index, final int round) {
+        if (index >= browsers.size()) {
+            if (round == 0) {
+                Log.i(TAG, "second pass");
+                connectTrusted(url, browsers, 0, 1);
+                return;
+            }
+            // A tab still renders in Chrome, so web push keeps working there.
+            launchCustomTab(url);
+            return;
+        }
+
+        final String packageName = browsers.get(index);
+        final boolean[] connected = {false};
+
+        CustomTabsServiceConnection connection = new CustomTabsServiceConnection() {
+            @Override
+            public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
+                connected[0] = true;
+                browserPackage = name.getPackageName();
+                Log.i(TAG, "service connected " + browserPackage);
+                if (launchTrusted(url, client, browserPackage)) {
+                    trustedLaunched = true;
+                    return;
+                }
+                unbind();
+                connectTrusted(url, browsers, index + 1, round);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                connected[0] = false;
+            }
+        };
+
+        boolean bound;
+        try {
+            bound = CustomTabsClient.bindCustomTabsService(this, packageName, connection);
+        } catch (Throwable t) {
+            bound = false;
+        }
+        Log.i(TAG, "bind " + packageName + " -> " + bound + " round=" + round);
+        if (!bound) {
+            unbind();
+            connectTrusted(url, browsers, index + 1, round);
+            return;
+        }
+        boundConnection = connection;
+
+        handler.postDelayed(() -> {
+            if (connected[0]) return;
+            unbind();
+            connectTrusted(url, browsers, index + 1, round);
+        }, round == 0 ? FIRST_TIMEOUT_MS : SECOND_TIMEOUT_MS);
+    }
+
+    /** A browser answered: warm it, take a session, and launch. */
+    private boolean launchTrusted(Uri url, CustomTabsClient client, String packageName) {
+        CustomTabsSession session;
+        try {
+            client.warmup(0);
+            session = client.newSession(new CustomTabsCallback());
+        } catch (Throwable noSession) {
+            Log.i(TAG, "no session: " + noSession);
+            return false;
+        }
+        if (session == null) return false;
+        return launchTrusted(url, session, packageName);
+    }
+
+    private boolean launchTrusted(Uri url, CustomTabsSession session, String packageName) {
+        try {
+            TrustedWebActivityIntent activity = builder(url).build(session);
+            // Without this the address resolves back into this activity.
+            activity.getIntent().setPackage(packageName);
+            Log.i(TAG, "launch twa pkg=" + packageName);
+            activity.launchTrustedWebActivity(this);
+            finish();
+            return true;
+        } catch (Throwable noTrustedWebActivity) {
+            Log.i(TAG, "twa failed: " + noTrustedWebActivity);
+            return false;
+        }
+    }
+
+    /** A notice tapped while the app is already open. */
+    private void launchTrustedAgain() {
+        try {
+            CustomTabsIntent tab = builder(target).buildCustomTabsIntent();
+            if (browserPackage != null) tab.intent.setPackage(browserPackage);
+            tab.launchUrl(this, target);
+        } catch (Throwable ignored) {
+            showPage(target);
+        }
+    }
+
+    private TrustedWebActivityIntentBuilder builder(Uri url) {
+        return new TrustedWebActivityIntentBuilder(url)
             .setDisplayMode(new TrustedWebActivityDisplayMode.ImmersiveMode(false, 0))
             .setToolbarColor(0xFF071D3B)
             .setNavigationBarColor(0xFF071D3B)
             .setScreenOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
 
+    /** A Custom Tab, for a browser we already have a package for. */
+    private void launchCustomTab(Uri url) {
         try {
-            TrustedWebActivityIntent activity = builder.build(null);
-            activity.launchTrustedWebActivity(this);
-            if (first) finish();
-            return;
-        } catch (Throwable noTrustedWebActivity) {
-            // No browser that can host a Trusted Web Activity. Try a Custom Tab.
-        }
-
-        try {
-            builder.buildCustomTabsIntent().launchUrl(this, target);
-            if (first) finish();
+            CustomTabsIntent tab = builder(url).buildCustomTabsIntent();
+            if (browserPackage != null) tab.intent.setPackage(browserPackage);
+            Log.i(TAG, "launch tab pkg=" + browserPackage);
+            tab.launchUrl(this, url);
+            finish();
             return;
         } catch (Throwable noCustomTabs) {
-            // No browser at all, or it refused. The system can still open the link.
+            // Fall through to the system or the in-app page.
         }
 
+        Intent view = new Intent(Intent.ACTION_VIEW, url);
+        if (browserPackage != null) view.setPackage(browserPackage);
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, target));
-            if (first) finish();
+            startActivity(view);
+            finish();
         } catch (ActivityNotFoundException noBrowser) {
-            showAddress(target);
+            showPage(url);
         }
     }
 
-    /** Last resort: say where the assistant lives instead of a silent close. */
-    private void showAddress(Uri target) {
+    private void unbind() {
+        if (boundConnection == null) return;
+        try {
+            unbindService(boundConnection);
+        } catch (Throwable alreadyGone) {
+            // Nothing to release.
+        }
+        boundConnection = null;
+    }
+
+    /**
+     * The page itself, in a plain WebView: no Chrome, no asset links, no session.
+     * Web push needs Chrome, so this is the floor below the TWA rather than the
+     * first choice, but it always draws something.
+     */
+    private void showPage(Uri url) {
+        handler.removeCallbacksAndMessages(null);
+        unbind();
+        showingPage = true;
+        try {
+            inAppPage(url);
+        } catch (Throwable noWebView) {
+            Log.i(TAG, "no webview: " + noWebView);
+            showAddress(url);
+        }
+    }
+
+    private void inAppPage(Uri url) {
+        WebView web = new WebView(this);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        web.setBackgroundColor(0xFF092746);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                Uri next = request.getUrl();
+                boolean ours = "https".equalsIgnoreCase(next.getScheme()) && HOST.equalsIgnoreCase(next.getHost());
+                if (ours) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, next));
+                } catch (Throwable ignored) {
+                    // Keep the page as it is.
+                }
+                return true;
+            }
+        });
+        web.loadUrl(url.toString());
+        setContentView(web, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Back steps through the in-app page before it leaves the app. */
+    @Override
+    public void onBackPressed() {
+        WebView web = currentWebView();
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private WebView currentWebView() {
+        return showingPage ? findWebView(getWindow().getDecorView()) : null;
+    }
+
+    private WebView findWebView(android.view.View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWebView(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Absolute last resort, when even a WebView cannot be made. */
+    private void showAddress(Uri url) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -96,13 +372,13 @@ public class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("No browser found");
+        title.setText("Open the assistant at");
         title.setTextSize(20);
         title.setTextColor(0xFF071D3B);
         title.setGravity(Gravity.CENTER);
 
         TextView body = new TextView(this);
-        body.setText("Install or enable Chrome, then open this address:\n\n" + target.toString());
+        body.setText(url.toString());
         body.setTextSize(15);
         body.setTextColor(0xFF334155);
         body.setGravity(Gravity.CENTER);
