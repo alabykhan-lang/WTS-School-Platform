@@ -2,6 +2,7 @@ package com.waytosuccess.proprietorassistant;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -9,12 +10,18 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsetsController;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -85,6 +92,9 @@ public class MainActivity extends Activity {
     private boolean needsDrain;
     private String trustNote = "Tap here to open in Chrome (notices need Chrome)";
     private TextView trustStrip;
+    /** The page's own file pickers answer here; one pick at a time. */
+    private ValueCallback<Uri[]> fileCallback;
+    private static final int FILE_CHOOSER = 1001;
     /** The browser that answered. Our own filter also matches the address, so
      *  every outbound intent names it explicitly or it bounces straight back. */
     private String browserPackage;
@@ -420,6 +430,46 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setBackgroundColor(0xFF092746);
+
+        // The in-app camera and the file pickers only work through the page's
+        // own chromeless client: without it a hidden file input opens nothing.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                boolean pictures = false;
+                String[] accepts = params == null ? null : params.getAcceptTypes();
+                if (accepts != null) {
+                    for (String accept : accepts) {
+                        if (accept != null && accept.toLowerCase().contains("image")) pictures = true;
+                    }
+                }
+                pick.setType(pictures ? "image/*" : "*/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                try {
+                    startActivityForResult(Intent.createChooser(pick, pictures ? "Choose photos" : "Choose a file"), FILE_CHOOSER);
+                    return true;
+                } catch (ActivityNotFoundException missing) {
+                    fileCallback = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                // The in-page camera asks for the device camera; the page has
+                // already asked the person, so grant what it wants.
+                runOnUiThread(() -> request.grant(request.getResources()));
+            }
+        });
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
@@ -470,8 +520,56 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         trustStrip = strip;
 
+        // Android 15 draws every app under the status bar, and the page's own
+        // safe-area value is 0 in a WebView, so the activity clears the bars
+        // itself: the page starts below the notification icons and the strip
+        // stays above the gesture bar.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+        box.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = insets.getSystemWindowInsetTop();
+            int bottom = insets.getSystemWindowInsetBottom();
+            v.setPadding(0, top, 0, 0);
+            strip.setPadding(pad, pad / 2, pad, pad / 2 + bottom);
+            return insets;
+        });
+
         web.loadUrl(url.toString());
         setContentView(box);
+        box.requestApplyInsets();
+    }
+
+    /** A chosen photo or file goes back to the page's file input. */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != FILE_CHOOSER) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        ValueCallback<Uri[]> callback = fileCallback;
+        fileCallback = null;
+        if (callback == null) return;
+        if (resultCode != RESULT_OK || data == null) {
+            callback.onReceiveValue(null);
+            return;
+        }
+        Uri[] picked = null;
+        ClipData many = data.getClipData();
+        if (many != null) {
+            picked = new Uri[many.getItemCount()];
+            for (int i = 0; i < many.getItemCount(); i++) picked[i] = many.getItemAt(i).getUri();
+        } else if (data.getData() != null) {
+            picked = new Uri[] { data.getData() };
+        }
+        callback.onReceiveValue(picked);
     }
 
     /** Back steps through the in-app page before it leaves the app. */
