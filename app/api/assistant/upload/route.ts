@@ -87,23 +87,29 @@ function wordsIntoRows(words: OcrWord[]) {
  * Columns come from the whole page, not from one line, so a narrow gap inside
  * a surname stays part of the name while a score keeps its own column — the
  * name and its marks stay on one row, which is what the marks reader needs.
+ * A gap only counts when most rows agree on it, so a stray gap in the heading
+ * does not add an empty column under it.
  */
-function pageColumns(words: OcrWord[]) {
+function pageColumns(words: OcrWord[], rows: OcrWord[][]) {
   const heights = words.map((word) => Math.max(word.y1 - word.y0, 1)).sort((a, b) => a - b);
   const typical = heights[Math.floor(heights.length / 2)] || 16;
-  const edges: number[] = [];
-  for (const row of wordsIntoRows(words)) {
+  const gaps = Math.max(14, typical * 0.9);
+  const found: { at: number; row: number }[] = [];
+  rows.forEach((row, rowIndex) => {
     for (let index = 1; index < row.length; index += 1) {
       const gap = row[index].x0 - row[index - 1].x1;
-      if (gap > Math.max(18, typical * 1.6)) edges.push((row[index].x0 + row[index - 1].x1) / 2);
+      if (gap > gaps) found.push({ at: (row[index].x0 + row[index - 1].x1) / 2, row: rowIndex });
     }
-  }
+  });
   // Two lines rarely break at the very same pixel, so near edges are one edge.
-  const merged: number[] = [];
-  for (const edge of edges.sort((a, b) => a - b)) {
-    if (!merged.length || edge - merged[merged.length - 1] > Math.max(24, typical * 2)) merged.push(edge);
+  const merged: { at: number; rows: Set<number> }[] = [];
+  for (const edge of found.sort((a, b) => a.at - b.at)) {
+    const last = merged[merged.length - 1];
+    if (last && edge.at - last.at <= Math.max(20, typical * 2)) last.rows.add(edge.row);
+    else merged.push({ at: edge.at, rows: new Set([edge.row]) });
   }
-  return merged;
+  const needed = Math.max(2, Math.ceil(rows.length * 0.25));
+  return merged.filter((edge) => edge.rows.size >= needed).map((edge) => edge.at);
 }
 
 /** One row of words becomes cells; empty cells keep the columns lined up. */
@@ -161,7 +167,7 @@ async function readPhoto(buffer: Buffer) {
     }
 
     const rows = wordsIntoRows(words);
-    const edges = pageColumns(words);
+    const edges = pageColumns(words, rows);
     const lines = rows.map((row) => rowCells(row, edges)).filter((line) => line.replace(/[^A-Za-z0-9]/g, ""));
     if (lines.length) return lines.join("\n").slice(0, MAX_TEXT);
 
