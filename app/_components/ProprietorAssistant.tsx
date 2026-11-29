@@ -1188,8 +1188,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   /**
    * Phone photos arrive at 4000px and several megabytes. The platform and the
-   * server both refuse a big body, so shrink to 1600px and step the quality
-   * down until the file is small enough to travel.
+   * server both refuse a big body, so shrink to 2200px — a sheet of names needs
+   * the height — and step the quality down until the file is small enough.
    */
   async function shrink(file: File, forcePhoto = false): Promise<File> {
     if (!forcePhoto && !/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
@@ -1200,8 +1200,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
       const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
       if (!width || !height) return named;
-      const scale = Math.min(1, 1600 / Math.max(width, height));
-      if (scale === 1 && named.size < 1_800_000) return named;
+      const scale = Math.min(1, 2200 / Math.max(width, height));
+      if (scale === 1 && named.size < 2_200_000) return named;
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
@@ -1209,9 +1209,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       if (!context) return file;
       context.drawImage(source, 0, 0, canvas.width, canvas.height);
       let blob: Blob | null = null;
-      for (const quality of [0.85, 0.7, 0.55]) {
+      for (const quality of [0.85, 0.72, 0.6]) {
         blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-        if (blob && blob.size <= 2_400_000) break;
+        if (blob && blob.size <= 3_000_000) break;
       }
       if (!blob || blob.size >= named.size) return named;
       const name = named.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg";

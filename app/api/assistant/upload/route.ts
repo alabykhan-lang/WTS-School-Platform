@@ -1,11 +1,13 @@
 import { NextRequest } from "next/server";
 import path from "node:path";
+import sharp from "sharp";
 import * as XLSX from "xlsx";
 import { createWorker, PSM } from "tesseract.js";
 import { workspaceSessionFromRequest } from "../../workspace-session/_lib";
+import { currentSession, registry } from "../engine";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** A recording sheet or a photo of one is small; anything bigger is not. */
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -68,19 +70,23 @@ type OcrWord = { text: string; confidence: number; x0: number; x1: number; y0: n
 
 /** Rows are built from vertical position, not from what the reader guessed. */
 function wordsIntoRows(words: OcrWord[]) {
-  const rows: OcrWord[][] = [];
+  const heights = words.map((word) => Math.max(word.y1 - word.y0, 1)).sort((a, b) => a - b);
+  const typical = heights[Math.floor(heights.length / 2)] || 16;
+  // Half a line of text. A row must not creep down the page one word at a
+  // time, or a whole sheet with tight spacing becomes a single row.
+  const band = Math.max(5, typical * 0.55);
+  const rows: { words: OcrWord[]; middle: number }[] = [];
   for (const word of [...words].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1) || a.x0 - b.x0)) {
     const middle = (word.y0 + word.y1) / 2;
-    const height = Math.max(word.y1 - word.y0, 1);
-    const row = rows.find((candidate) => {
-      const top = Math.min(...candidate.map((item) => item.y0));
-      const bottom = Math.max(...candidate.map((item) => item.y1));
-      return middle >= top - height * 0.4 && middle <= bottom + height * 0.4;
-    });
-    if (row) row.push(word);
-    else rows.push([word]);
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(middle - row.middle) <= band) {
+      row.middle = (row.middle * row.words.length + middle) / (row.words.length + 1);
+      row.words.push(word);
+    } else {
+      rows.push({ words: [word], middle });
+    }
   }
-  return rows.map((row) => row.sort((a, b) => a.x0 - b.x0));
+  return rows.map((row) => row.words.sort((a, b) => a.x0 - b.x0));
 }
 
 /**
@@ -125,6 +131,157 @@ function rowCells(row: OcrWord[], edges: number[]) {
   return cells.join(" | ");
 }
 
+type Line = { words?: { text?: string; confidence?: number; bbox?: { x0?: number; x1?: number; y0?: number; y1?: number } }[] };
+type Block = { paragraphs?: { lines?: Line[] }[] };
+
+/**
+ * A phone photo of a sheet is rarely straight, upright or even. Every read is
+ * made from a prepared copy: turned the right way up, enlarged, greyed and
+ * sharpened, with one harder-contrast copy for a faint pencil or a shadow.
+ */
+async function pageImage(buffer: Buffer, sharpness: number, angle = 0) {
+  const meta = await sharp(buffer, { failOn: "none" }).metadata();
+  const turned = (meta.orientation || 1) >= 5 ? meta.height || 0 : meta.width || 0;
+  // A whole sheet of names needs about 30px per line of text, so a small
+  // picture is enlarged even when the phone saved it small.
+  const width = Math.min(2600, Math.max(1500, Math.round(turned * 1.4)));
+  let image = sharp(buffer, { failOn: "none" })
+    .rotate()
+    // Level the page: a tilted line is what puts a mark under the wrong name.
+    .rotate(angle, { background: "#ffffff" })
+    .resize({ width, withoutEnlargement: false, fit: "inside" })
+    .greyscale()
+    .normalise();
+  if (sharpness >= 1) image = image.sharpen().linear(1.35, -28);
+  if (sharpness >= 2) image = image.threshold(168);
+  return image.png().toBuffer();
+}
+
+/** Dark rows with sharp edges between them are what upright text looks like. */
+function lineClarity(data: Buffer, width: number, height: number) {
+  const counts = new Uint32Array(height);
+  let max = 0;
+  for (let y = 0; y < height; y += 1) {
+    let count = 0;
+    for (let x = 0; x < width; x += 1) if (data[y * width + x] < 110) count += 1;
+    counts[y] = count;
+    if (count > max) max = count;
+  }
+  if (!max) return 0;
+  let steps = 0;
+  for (let y = 1; y < height; y += 1) steps += Math.abs(counts[y] - counts[y - 1]);
+  return height ? steps / height / max : 0;
+}
+
+async function smallPage(buffer: Buffer, angle = 0, width = 800) {
+  return sharp(buffer, { failOn: "none" })
+    .rotate()
+    .resize({ width, fit: "inside" })
+    .rotate(angle, { background: "#ffffff" })
+    .greyscale()
+    .normalise()
+    .png()
+    .toBuffer();
+}
+
+/** How far the page is tilted, from how cleanly its dark rows stack up. */
+async function skewOf(buffer: Buffer) {
+  const small = await smallPage(buffer, 0, 1000);
+  const scoreAt = async (angle: number) => {
+    const { data, info } = await sharp(small)
+      .rotate(angle, { background: "#ffffff" })
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let total = 0;
+    for (let y = 0; y < info.height; y += 1) {
+      let count = 0;
+      for (let x = 0; x < info.width; x += 1) if (data[y * info.width + x] < 110) count += 1;
+      total += count * count;
+    }
+    return total / Math.max(info.height, 1);
+  };
+  let best = 0;
+  let bestScore = await scoreAt(0);
+  const level = bestScore;
+  for (let angle = -6; angle <= 6.01; angle += 0.75) {
+    if (!angle) continue;
+    const score = await scoreAt(angle);
+    if (score > bestScore) { bestScore = score; best = angle; }
+  }
+  // A second, finer pass around the winner keeps a mark on its own line.
+  for (let angle = best - 0.5; angle <= best + 0.51; angle += 0.25) {
+    if (Math.abs(angle) < 0.01 || angle === best) continue;
+    const score = await scoreAt(angle);
+    if (score > bestScore) { bestScore = score; best = angle; }
+  }
+  // Only a real gain is a tilt worth turning.
+  return bestScore > level * 1.015 ? best : 0;
+}
+
+/** A phone that saved the picture sideways leaves the lines running down the page. */
+async function isSideways(buffer: Buffer) {
+  const straight = await smallPage(buffer).catch(() => null);
+  const turned = await smallPage(buffer, 90).catch(() => null);
+  if (!straight || !turned) return false;
+  const [a, b] = await Promise.all([
+    sharp(straight).greyscale().raw().toBuffer({ resolveWithObject: true }),
+    sharp(turned).greyscale().raw().toBuffer({ resolveWithObject: true }),
+  ]);
+  return lineClarity(b.data, b.info.width, b.info.height) > lineClarity(a.data, a.info.width, a.info.height) * 1.15;
+}
+
+/** Words with their boxes, from one prepared read. */
+async function readWords(worker: Awaited<ReturnType<typeof createWorker>>, image: Buffer, psm: PSM) {
+  await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: "1" });
+  const { data } = await worker.recognize(image, {}, { blocks: true });
+  const blocks = (data as { blocks?: Block[] }).blocks || [];
+  const words: OcrWord[] = [];
+  for (const block of blocks) {
+    for (const paragraph of block.paragraphs || []) {
+      for (const line of paragraph.lines || []) {
+        for (const word of line.words || []) {
+          const text = String(word.text || "").trim();
+          const box = word.bbox;
+          if (!text || !box) continue;
+          const confidence = Number(word.confidence || 0);
+          // A smear is ignored, but a faint name still counts when the page
+          // around it read well — the page score decides that.
+          if (confidence < 12) continue;
+          words.push({ text, confidence, x0: Number(box.x0 || 0), x1: Number(box.x1 || 0), y0: Number(box.y0 || 0), y1: Number(box.y1 || 0) });
+        }
+      }
+    }
+  }
+  const real = words.filter((word) => word.confidence >= 40).length;
+  const average = words.length ? words.reduce((sum, word) => sum + word.confidence, 0) / words.length : 0;
+  // A few confident lines beat a page of guesses, and a longer clean read
+  // beats a shorter one, so both count in the score.
+  const score = average * (0.35 + 0.65 * Math.min(1, real / 12)) * (real >= 40 ? 1.02 : 1);
+  return { words, score };
+}
+
+/** The best of several prepared reads of one page. */
+async function bestRead(worker: Awaited<ReturnType<typeof createWorker>>, page: Buffer, angle: number) {
+  const prepared = await Promise.all([pageImage(page, 0, angle), pageImage(page, 1, angle), pageImage(page, 2, angle)]).catch(() => []);
+  const [plain, strong = plain, hard = plain] = prepared;
+  if (!plain) return { words: [] as OcrWord[], score: 0 };
+  const attempts: { image: Buffer; psm: PSM }[] = [
+    { image: strong, psm: PSM.SINGLE_BLOCK },
+    { image: plain, psm: PSM.SINGLE_BLOCK },
+    { image: hard, psm: PSM.SPARSE_TEXT },
+  ];
+  let best: { words: OcrWord[]; score: number } = { words: [], score: 0 };
+  for (const attempt of attempts) {
+    let read: { words: OcrWord[]; score: number };
+    try { read = await readWords(worker, attempt.image, attempt.psm); } catch { continue; }
+    if (read.score > best.score) best = read;
+    // A clear page does not need the remaining attempts.
+    if (best.score >= 70 && best.words.filter((word) => word.confidence >= 40).length >= 10) break;
+  }
+  return best;
+}
+
 async function readPhoto(buffer: Buffer) {
   const worker = await createWorker("eng", 1, {
     // The language data ships with the app, so no download is needed at run time.
@@ -132,53 +289,111 @@ async function readPhoto(buffer: Buffer) {
     cachePath: "/tmp",
     logger: () => {},
   });
-  type Line = { words?: { text?: string; confidence?: number; bbox?: { x0?: number; x1?: number; y0?: number; y1?: number } }[] };
-  type Block = { paragraphs?: { lines?: Line[] }[] };
   try {
-    // A photographed sheet is one block of rows, not a page of prose, and the
-    // spaces between the words are kept so the columns survive at all.
-    await worker.setParameters({
-      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
-      preserve_interword_spaces: "1",
-    });
-    const { data } = await worker.recognize(buffer, {}, { blocks: true });
-    const blocks = (data as { blocks?: Block[] }).blocks || [];
-    const words: OcrWord[] = [];
-    for (const block of blocks) {
-      for (const paragraph of block.paragraphs || []) {
-        for (const line of paragraph.lines || []) {
-          for (const word of line.words || []) {
-            const text = String(word.text || "").trim();
-            const box = word.bbox;
-            if (!text || !box) continue;
-            // A stray smear is not a name or a mark.
-            if (Number(word.confidence || 0) < 30) continue;
-            words.push({
-              text,
-              confidence: Number(word.confidence || 0),
-              x0: Number(box.x0 || 0),
-              x1: Number(box.x1 || 0),
-              y0: Number(box.y0 || 0),
-              y1: Number(box.y1 || 0),
-            });
-          }
-        }
+    const upright = await sharp(buffer, { failOn: "none" }).rotate().toBuffer().catch(() => buffer);
+    // A picture saved sideways is turned here; which way up wins only the
+    // reader can say, so both ways round are offered to it.
+    const pages = (await isSideways(upright).catch(() => false))
+      ? await Promise.all([
+          sharp(upright).rotate(90, { background: "#ffffff" }).toBuffer(),
+          sharp(upright).rotate(270, { background: "#ffffff" }).toBuffer(),
+        ]).catch(() => [upright])
+      : [upright];
+    let best: { words: OcrWord[]; score: number } = { words: [], score: 0 };
+    for (const page of pages) {
+      const angle = await skewOf(page).catch(() => 0);
+      const read = await bestRead(worker, page, angle);
+      if (read.score > best.score) best = read;
+    }
+    // Upside down still returns words, so a weak page gets one more read the
+    // other way up before it is called unreadable.
+    if (best.score < 62) {
+      const flipped = await sharp(pages[0]).rotate(180, { background: "#ffffff" }).toBuffer().catch(() => null);
+      if (flipped) {
+        const other = await bestRead(worker, flipped, 0);
+        if (other.score > best.score) best = other;
       }
     }
 
-    const rows = wordsIntoRows(words);
-    const edges = pageColumns(words, rows);
-    const lines = rows.map((row) => rowCells(row, edges)).filter((line) => line.replace(/[^A-Za-z0-9]/g, ""));
-    if (lines.length) return lines.join("\n").slice(0, MAX_TEXT);
+    // Below this the page is a smear; saying so is kinder than printing noise.
+    if (!best.words.length || best.score < 58) return "";
 
-    const fallback = String(data.text || "")
-      .split(/\r?\n/)
-      .map((line) => line.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
-    return fallback.join("\n").slice(0, MAX_TEXT);
+    const rows = wordsIntoRows(best.words);
+    const edges = pageColumns(best.words, rows);
+    const lines = rows.map((row) => rowCells(row, edges)).filter((line) => line.replace(/[^A-Za-z0-9]/g, ""));
+    return lines.join("\n").slice(0, MAX_TEXT);
   } finally {
     await worker.terminate().catch(() => {});
   }
+}
+
+/** A name as the roster keeps it, for matching only. */
+type RosterName = { full: string; surname: string; first: string };
+
+function nameKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function editDistance(a: string, b: string) {
+  if (!a || !b) return Math.max(a.length, b.length);
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/**
+ * The roster settles a misread name. Matching is on the surname AND the first
+ * name together, and only a clearly better candidate is used, so a wrong
+ * learner never takes a line. Marks stay exactly where they were read.
+ */
+function fixNames(line: string, roster: RosterName[]) {
+  const parts = line.split("|");
+  const cell = (parts[0] || "").trim();
+  const tokens = nameKey(cell).split(" ").filter(Boolean);
+  if (tokens.length < 2 || tokens.length > 4) return line;
+  const surname = tokens[0];
+  const first = tokens[1];
+  if (surname.length < 2 || first.length < 2) return line;
+  const open = 2 + Math.floor((surname.length + first.length) * 0.34);
+  const scored: { name: RosterName; cost: number }[] = [];
+  for (const name of roster) {
+    const cost = editDistance(surname, name.surname) + editDistance(first, name.first) - (first.startsWith(name.first) || name.first.startsWith(first) ? 0.5 : 0) - (surname === name.surname ? 0.5 : 0);
+    if (cost <= open) scored.push({ name, cost });
+  }
+  if (!scored.length) return `? ${line}`;
+  scored.sort((a, b) => a.cost - b.cost);
+  const [winner, runnerUp] = scored;
+  if (runnerUp && runnerUp.cost - winner.cost < 0.4 && runnerUp.name.full !== winner.name.full) return `? ${line}`;
+  parts[0] = parts[0].replace(cell, winner.name.full);
+  return parts.join("|");
+}
+
+let rosterCache: { at: number; names: RosterName[] } | null = null;
+
+/** The learners' names, read once so a photo line can be checked against them. */
+async function learnerNames(request: NextRequest) {
+  if (rosterCache && Date.now() - rosterCache.at < 5 * 60 * 1000) return rosterCache.names;
+  const answer = await (async () => {
+    const current = await currentSession(request);
+    return registry(current, "read", "students", {});
+  })().catch(() => null);
+  const rows = Array.isArray(answer?.students) ? answer.students as Record<string, unknown>[] : [];
+  const names: RosterName[] = [];
+  for (const row of rows) {
+    const full = String(row.name || "").replace(/\s+/g, " ").trim();
+    const tokens = nameKey(full).split(" ").filter(Boolean);
+    if (!full || tokens.length < 2) continue;
+    names.push({ full, surname: tokens[0], first: tokens[1] });
+  }
+  // An empty answer is not cached, so the next photo tries again.
+  if (names.length) rosterCache = { at: Date.now(), names };
+  return names;
 }
 
 export async function POST(request: NextRequest) {
@@ -190,8 +405,12 @@ export async function POST(request: NextRequest) {
   if (!files.length) return fail("ASSISTANT_FILE_REQUIRED");
 
   // One bad picture must not sink the rest, so each answer stands alone.
+  const named = (file: File) => file.name.replace(/[^\w.\- ()]/g, "").slice(0, 90) || "file";
+  const takesPhoto = files.some((file) => isImage(named(file), file.type));
+  // The roster is read once for the whole batch, and only when it is needed.
+  const roster = takesPhoto ? await learnerNames(request).catch(() => [] as RosterName[]) : [];
   const items = await pool(files, 3, async (file) => {
-    const name = file.name.replace(/[^\w.\- ()]/g, "").slice(0, 90) || "file";
+    const name = named(file);
     if (file.size > MAX_BYTES) return { ok: false, code: "ASSISTANT_FILE_TOO_LARGE", detail: "Keep each file under 8 MB.", name };
     const buffer = Buffer.from(await file.arrayBuffer());
     try {
@@ -203,7 +422,13 @@ export async function POST(request: NextRequest) {
           // A blurred photo is still worth sending; the chip and the name survive.
           text = "";
         }
-        return { ok: true, kind: "photo", name, text, rows: text ? text.split("\n").length : 0, columns: 0 };
+        // A blank read is the honest answer, and the chip is marked unread so
+        // the model asks for a clearer picture instead of guessing.
+        if (!text) return { ok: false, code: "ASSISTANT_PHOTO_UNREADABLE", detail: "That photo was too blurred or too dim to read. Take it again in good light with the whole sheet in the frame, or send the sheet as Excel or CSV.", name };
+        // A name the roster clearly knows is put right; a line it cannot place
+        // is marked so the model asks instead of guessing.
+        if (roster.length) text = text.split("\n").map((line) => fixNames(line, roster)).join("\n");
+        return { ok: true, kind: "photo", name, text, rows: text.split("\n").length, columns: 0 };
       }
       if (isSheet(name, file.type)) {
         let rows: unknown[][] = [];
