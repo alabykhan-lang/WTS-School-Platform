@@ -25,6 +25,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -98,6 +100,8 @@ public class MainActivity extends Activity {
     /** The browser that answered. Our own filter also matches the address, so
      *  every outbound intent names it explicitly or it bounces straight back. */
     private String browserPackage;
+    /** Android 13+ back callback; on 15 it replaces onBackPressed entirely. */
+    private OnBackInvokedCallback backCallback;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -147,6 +151,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         unbind();
+        unregisterBack();
         super.onDestroy();
     }
 
@@ -542,6 +547,7 @@ public class MainActivity extends Activity {
             return insets;
         });
 
+        registerBack();
         web.loadUrl(url.toString());
         setContentView(box);
         box.requestApplyInsets();
@@ -572,15 +578,44 @@ public class MainActivity extends Activity {
         callback.onReceiveValue(picked);
     }
 
-    /** Back steps through the in-app page before it leaves the app. */
-    @Override
-    public void onBackPressed() {
+    /**
+     * Back steps through the in-app page before it leaves the app: the page
+     * keeps a history entry per screen (chats, a notice, a tab), so this walks
+     * those, and only closes the app when nothing is left behind.
+     */
+    private void handleBack() {
         WebView web = currentWebView();
         if (web != null && web.canGoBack()) {
             web.goBack();
             return;
         }
-        super.onBackPressed();
+        unregisterBack();
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        handleBack();
+    }
+
+    /** Android 15 (target 35) enables predictive back, where onBackPressed is
+     *  skipped, so the same rule is registered with the dispatcher there. */
+    private void registerBack() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        unregisterBack();
+        backCallback = this::handleBack;
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+    }
+
+    private void unregisterBack() {
+        if (Build.VERSION.SDK_INT < 33 || backCallback == null) return;
+        try {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+        } catch (Throwable alreadyGone) {
+            // Nothing to release.
+        }
+        backCallback = null;
     }
 
     private WebView currentWebView() {

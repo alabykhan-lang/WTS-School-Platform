@@ -221,16 +221,26 @@ assert.match(ui, /guessKind\(file, forcePhoto\)/);
 assert.match(ui, /pickFiles\(event, true\)/);
 assert.match(upload, /MAX_FILES = 10/);
 assert.match(upload, /form\.getAll\("files"\)/);
-// The picture shows before the upload finishes, and the tray holds a list.
+// The picture shows at once from the chosen bytes, and the tray holds a list.
 assert.match(ui, /URL\.createObjectURL/);
 assert.match(ui, /pending\.map\(/);
-// Each file uploads alone, so one failure cannot empty the tray, and a big
-// phone photo is shrunk here before the wire.
-assert.match(ui, /body\.append\("files", prepared, prepared\.name \|\| files\[index\]\.name\)/);
+// Attaching reads nothing: the chip is added whole and the bytes wait in a
+// map. The reading starts on send, one file at a time, with a big phone photo
+// shrunk here before the wire, so a slow read never blocks the composer.
+assert.match(ui, /function addFiles\(chosen: File\[\], forcePhoto = false\) \{/);
+assert.match(ui, /pendingFiles\.current\.set\(id, \{ file, forcePhoto \}\)/);
+assert.match(ui, /async function readOne\(file: File, forcePhoto: boolean\)/);
+assert.match(ui, /body\.append\("files", prepared, prepared\.name \|\| file\.name\)/);
 assert.match(ui, /prepared = await shrink/);
 assert.match(ui, /createImageBitmap/);
-assert.match(ui, /mark\(\{ uploading: false, failed: true \}\)/);
-assert.match(ui, /for \(const quality of \[0\.85, 0\.7, 0\.55\]\)/);
+assert.match(ui, /bad = read\.filter\(\(file\) => file\.failed\)\.length/);
+assert.match(ui, /for \(const quality of \[0\.85, 0\.72, 0\.6\]\)/);
+// The send button only waits for a send already running, never for a read.
+assert.match(ui, /disabled=\{busy \|\| reading \|\| \(!draft\.trim\(\) && !pending\.length\)\}/);
+// Back walks the in-app history before it leaves the app.
+assert.match(ui, /function pushView\(next: ViewState\)/);
+assert.match(ui, /window\.addEventListener\("popstate", onPop\)/);
+assert.match(ui, /if \(!dropView\(\)\) \{ setNoticeOpen\(false\); setDetail\(null\); \}/);
 assert.match(ui, /Build \{build\}/);
 assert.match(ui, /type="file"/);
 assert.match(ui, /api\/assistant\/upload/);

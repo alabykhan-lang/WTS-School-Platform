@@ -21,6 +21,10 @@ type Job = { threadId: string; messages: Message[]; started: number; jobId?: str
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
 type NoticeDetail = { notification_id: string; kind: string; title: string; body: string; created_at: string; class_label?: string | null; subject?: string | null; session?: string | null; term?: string | null; actor?: string | null; learners: { id: string; name: string; admno?: string | null }[]; changes: { student: string; component: string | null; old: number | null; new: number | null }[] };
 
+/** One in-app page, kept in history so the phone's back button can walk it. */
+type ViewState = { type: "chat" | "notices" | "notice" | "settings" | "models" | "usage" | "camera"; id?: string };
+const VIEW = "wtsView";
+
 const DEFAULT_URL = "https://api.deepseek.com";
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome?: string }> };
 
@@ -233,6 +237,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
+  /** Reading starts on send, never on attach. */
+  const [reading, setReading] = useState(false);
+  /** The chosen bytes, kept out of state so a chip stays light. */
+  const pendingFiles = useRef(new Map<string, { file: File; forcePhoto: boolean }>());
   const [attachMenu, setAttachMenu] = useState(false);
   const [camera, setCamera] = useState<"starting" | "live" | "error" | null>(null);
   const [cameraError, setCameraError] = useState("");
@@ -476,9 +484,32 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("notice");
     if (!wanted) return;
-    window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState({ ...(window.history.state || {}), __NA: true, [VIEW]: { type: "chat" } }, "", window.location.pathname);
     setNoticeOpen(true);
-    void openDetail(wanted);
+    void openDetail(wanted, false);
+  }, []);
+
+  // Every in-app page keeps a history entry, so the phone's back button walks
+  // back through the app the way it walks back through a browser, and only
+  // leaves the app when nothing is left behind it.
+  useEffect(() => {
+    if (!window.history.state?.[VIEW]) {
+      try { window.history.replaceState({ ...(window.history.state || {}), __NA: true, [VIEW]: { type: "chat" } }, ""); } catch { /* keep as it is */ }
+    }
+    const onPop = (event: PopStateEvent) => {
+      // A back press always leaves the camera first.
+      stopCamera(false);
+      const view = (((event.state || {}) as Record<string, unknown>)[VIEW] || null) as ViewState | null;
+      setDetail(null);
+      if (!view || view.type === "chat") { setNoticeOpen(false); setTab("chats"); return; }
+      if (view.type === "notices") { setNoticeView("list"); setNoticeOpen(true); return; }
+      if (view.type === "settings") { setNoticeView("settings"); setNoticeOpen(true); return; }
+      if (view.type === "notice") { setNoticeView("list"); setNoticeOpen(true); void openDetail(view.id || "", false); return; }
+      if (view.type === "models" || view.type === "usage") { setNoticeOpen(false); setTab(view.type); return; }
+      setNoticeOpen(false);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => { if (!busy && !document.hidden) document.title = baseTitle.current; }, [tab, busy]);
   useEffect(() => {
@@ -523,14 +554,65 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const name = useMemo(() => config?.person?.full_name?.split(" ")[0] || "there", [config]);
   const activeModel = settings.models.find((model) => model.id === settings.defaultModel);
 
+  function viewNow() {
+    return (((typeof window === "undefined" ? null : window.history.state) || {}) as Record<string, unknown>)[VIEW] as ViewState | null;
+  }
+
+  /** Adds one in-app page to the history, so Back can return here. */
+  function pushView(next: ViewState) {
+    try { window.history.pushState({ ...(window.history.state || {}), __NA: true, [VIEW]: next }, ""); } catch { /* back still leaves */ }
+  }
+
+  /** Steps back one in-app page; false when this is the first page. */
+  function dropView() {
+    const now = viewNow();
+    if (!now || now.type === "chat") return false;
+    window.history.back();
+    return true;
+  }
+
+  function openNotices() {
+    setAttachMenu(false);
+    setDetail(null); setDetailNote("");
+    setNoticeView("list");
+    setNoticeOpen(true);
+    pushView({ type: "notices" });
+    void loadNotices();
+  }
+
+  function closeNotices() {
+    if (!dropView()) { setNoticeOpen(false); setDetail(null); }
+  }
+
+  function openSettings() {
+    setNoticeView("settings");
+    pushView({ type: "settings" });
+  }
+
+  function backToNotices() {
+    if (!dropView()) { setNoticeView("list"); setDetail(null); }
+  }
+
+  function openTab(next: "chats" | "models" | "usage") {
+    setAttachMenu(false);
+    setNoticeOpen(false); setDetail(null);
+    setTab(next);
+    pushView({ type: next === "chats" ? "chat" : next });
+  }
+
+  function backToChat() {
+    if (!dropView()) setTab("chats");
+  }
+
   async function loadNotices() {
     try {
       const response = await fetch("/api/assistant/notifications", { credentials: "same-origin", cache: "no-store" });
       if (!response.ok) return;
       const value = await response.json() as { ok?: boolean; unread?: number; items?: Notice[] };
-      if (value?.ok && Array.isArray(value.items)) {
-        setNotices(value.items);
-        setUnread(Number(value.unread || 0));
+      const items = Array.isArray(value?.items) ? value.items : Array.isArray(value) ? value as unknown as Notice[] : null;
+      if (items) {
+        setNotices(items);
+        setUnread(Number(value?.unread ?? items.filter((item) => !item.read).length) || 0);
       }
     } catch { /* the next poll tries again */ }
   }
@@ -555,7 +637,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   /** A notice opens its own detail; nothing goes into the composer. */
-  async function openDetail(notificationId: string) {
+  async function openDetail(notificationId: string, remember = false) {
+    if (remember) pushView({ type: "notice", id: notificationId });
     setDetailNote("");
     setNoticeOpen(true);
     setNoticeView("list");
@@ -576,7 +659,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   function openNotice(item: Notice) {
     void readNotice(item);
-    void openDetail(item.notification_id);
+    void openDetail(item.notification_id, true);
   }
 
   function keyBytes(base64: string) {
@@ -730,6 +813,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     setThreads((current) => [item, ...current]);
     setActiveId(item.id);
     setApproval(null); setNotice(""); setTab("chats"); setDrawer(false);
+    if (viewNow()?.type !== "chat") pushView({ type: "chat" });
   }
 
   function updateThread(id: string, messages: Message[]) {
@@ -991,21 +1075,50 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     event?.preventDefault();
     const typed = (prompt || draft).trim();
     if (!typed && !pending.length) return;
-    if (busy || !activeThread || pending.some((item) => item.uploading)) return;
-    if (!config?.is_owner && settings.usagePercent <= 0) { setNotice("The allowance is empty. Ask the developer to top it up."); setTab("usage"); return; }
+    if (busy || reading || !activeThread) return;
+    if (!config?.is_owner && settings.usagePercent <= 0) { setNotice("The allowance is empty. Ask the developer to top it up."); openTab("usage"); return; }
     setApproval(null);
     // The files themselves ride on the message, so the model reads the rows
-    // while the bubble stays a normal sentence.
+    // while the bubble stays a normal sentence. Nothing was read on attach;
+    // the reading starts here, on send.
     const content = typed || (pending.some((item) => item.kind === "photo") ? "Here are the photos." : "Here is the recording sheet.");
-    const message: Message = pending.length
-      ? { role: "user", content, files: pending }
+    const threadId = activeThread.id;
+    const queue = pending.map((item) => pendingFiles.current.get(item.id));
+    const files: Attachment[] = pending.map((item) => ({ ...item, uploading: true, failed: false }));
+    const message: Message = files.length
+      ? { role: "user", content, files }
       : { role: "user", content };
-    const updated = [...activeThread.messages, message];
-    updateThread(activeThread.id, updated);
+    let updated = [...activeThread.messages, message];
+    updateThread(threadId, updated);
     setDraft("");
     setPending([]);
+    pendingFiles.current.clear();
     if (draftRef.current) draftRef.current.style.height = "auto";
-    await run(activeThread.id, updated);
+    let bad = 0;
+    let readFiles: Attachment[] = [];
+    if (files.length) {
+      setReading(true); setAttaching(true);
+      const read = await Promise.all(files.map(async (item, index) => {
+        const chosen = queue[index];
+        if (!chosen) return { ...item, uploading: false, failed: true };
+        try {
+          const answer = await readOne(chosen.file, chosen.forcePhoto);
+          // An unreadable picture still rides on the message, marked "unread",
+          // so the model can say so instead of the file vanishing.
+          if (!answer.ok) return { ...item, uploading: false, failed: true };
+          return { ...item, uploading: false, failed: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) };
+        } catch {
+          return { ...item, uploading: false, failed: true };
+        }
+      }));
+      readFiles = read;
+      bad = read.filter((file) => file.failed).length;
+      updated = updated.map((entry) => entry === message ? { ...message, files: read } : entry);
+      updateThread(threadId, updated);
+      setReading(false); setAttaching(false);
+    }
+    await run(threadId, updated);
+    if (bad) setNotice(`${bad === 1 ? readFiles.find((file) => file.failed)?.name || "One file" : `${bad} files`} could not be read. The rest was sent.`);
   }
 
   const MAX_FILES = 10;
@@ -1027,11 +1140,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   /**
-   * Put every chip in the tray at once, then read each file on its own. A
-   * failed file keeps its chip and its picture, so one bad upload can never
-   * empty the composer, and the send still carries it.
+   * Attach only: every chip goes into the tray at once, with its own picture.
+   * No file is read here, so attaching is instant and the send button stays
+   * live; the reading starts on send.
    */
-  async function addFiles(chosen: File[], forcePhoto = false) {
+  function addFiles(chosen: File[], forcePhoto = false) {
     if (!chosen.length) return;
     const room = Math.max(0, MAX_FILES - pending.length);
     if (!room) { setNotice(`Ten files at a time. Remove one first.`); return; }
@@ -1041,45 +1154,33 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       // A picture input always yields a picture, whatever MIME the Android
       // provider reports. The preview is the original bytes, shown at once.
       const kind = guessKind(file, forcePhoto);
+      const id = newId();
       let preview: string | undefined;
       if (kind === "photo") {
         try { preview = URL.createObjectURL(file); } catch { /* icon instead */ }
       }
-      return { id: newId(), name: file.name, kind, text: "", rows: 0, preview, uploading: true };
+      pendingFiles.current.set(id, { file, forcePhoto });
+      return { id, name: file.name, kind, text: "", rows: 0, preview };
     });
     setPending((current) => [...current, ...items]);
-    setAttaching(true);
-    await Promise.all(items.map(async (item, index) => {
-      const mark = (change: Partial<Attachment>) => setPending((current) => current.map((entry) => entry.id === item.id ? { ...entry, ...change } : entry));
-      try {
-        // A phone photo can be 9 MB; resize before the wire, but never lose the
-        // chip when the decoder or the shrink fails.
-        const prepared = await shrink(files[index], forcePhoto);
-        const body = new FormData();
-        body.append("files", prepared, prepared.name || files[index].name);
-        const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
-        const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
-        const answer = value?.items?.[0];
-        if (!response.ok || !value?.ok || !answer) throw new Error(value?.detail || "That file could not be read.");
-        // An unreadable picture still rides on the message, marked "unread", so
-        // the model can say so instead of the proprietor watching it vanish.
-        if (!answer.ok) {
-          mark({ uploading: false, failed: true });
-          setNotice(`${item.name} could not be read. Try another photo or send the sheet as Excel.`);
-          return;
-        }
-        mark({ uploading: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) });
-      } catch (error) {
-        mark({ uploading: false, failed: true });
-        setNotice(error instanceof Error ? error.message : `${item.name} could not be read. Try another photo.`);
-      }
-    }));
-    setAttaching(false);
-    // The read text stays on the chip, but the composer is left empty: the
-    // proprietor decides what to ask for, not the upload.
+  }
+
+  /** Reads one attached file on the server. Called from send, never from attach. */
+  async function readOne(file: File, forcePhoto: boolean) {
+    // A phone photo can be 9 MB; resize before the wire, but never lose the
+    // chip when the decoder or the shrink fails.
+    const prepared = await shrink(file, forcePhoto);
+    const body = new FormData();
+    body.append("files", prepared, prepared.name || file.name);
+    const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
+    const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
+    const answer = value?.items?.[0];
+    if (!response.ok || !value?.ok || !answer) throw new Error(value?.detail || "That file could not be read.");
+    return answer;
   }
 
   function removePending(id: string) {
+    pendingFiles.current.delete(id);
     setPending((current) => {
       const gone = current.find((item) => item.id === id);
       if (gone?.preview) URL.revokeObjectURL(gone.preview);
@@ -1087,12 +1188,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     });
   }
 
-  function stopCamera() {
+  function stopCamera(drop = true) {
     cameraToken.current += 1;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setCameraReady(false);
     setCamera(null);
+    // The camera view was a history entry, so closing it steps that entry off.
+    if (drop && viewNow()?.type === "camera") window.history.back();
   }
 
   /**
@@ -1110,6 +1213,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     setCameraError("");
     setCameraReady(false);
     setCamera("starting");
+    pushView({ type: "camera" });
     const token = ++cameraToken.current;
     void startCamera(token);
   }
@@ -1513,7 +1617,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <h1>{title}</h1>
       </div>
       <div className="assistantTopActions">
-        <button type="button" className="assistantBell" onClick={() => { setNoticeOpen(true); setNoticeView(pushStatus === "on" ? "list" : "settings"); }} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
+        <button type="button" className="assistantBell" onClick={openNotices} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
           {!!unread && <b>{unread > 9 ? "9+" : unread}</b>}
           {pushStatus !== "on" && <i className="assistantBellOff"/>}
@@ -1525,10 +1629,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       <div className="assistantNoticeHead">
         <h2>{noticeView === "settings" ? "Notifications" : "Notices"}</h2>
         {noticeView === "list" && <>
-          <button type="button" className="assistantGhost" onClick={() => setNoticeView("settings")}>Settings</button>
+          <button type="button" className="assistantGhost" onClick={openSettings}>Settings</button>
           {!!unread && <button type="button" className="assistantGhost" onClick={() => void readAll()}>Read all</button>}
         </>}
-        <button type="button" className="assistantGhost" onClick={() => setNoticeOpen(false)}>Close</button>
+        <button type="button" className="assistantGhost" onClick={closeNotices}>Close</button>
       </div>
       {noticeView === "settings" && <div className="assistantPushSetup">
         <p className={`assistantPushState ${pushStatus}`}>
@@ -1536,15 +1640,15 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           {pushStatus === "ready" && "Notifications are allowed, but this device is not registered yet."}
           {pushStatus === "off" && "Notifications are off for this device."}
           {pushStatus === "blocked" && "The phone is blocking notifications for the app."}
-          {pushStatus === "old" && "This is an old app build, so notices cannot come from it."}
-          {pushStatus === "unsupported" && "This browser cannot show app notices. The list below still keeps every notice."}
+          {pushStatus === "old" && (isApp ? "Phone alerts are off in this app build. Every notice is still listed below." : "This is an old app build, so notices cannot come from it.")}
+          {pushStatus === "unsupported" && (isApp ? "Phone alerts are off inside this app, but every notice is kept and listed below." : "This browser cannot show phone alerts. Every notice is still listed below.")}
         </p>
 
         {pushStatus === "old" && <ol className="assistantPushSteps">
           <li>Close the app.</li>
-          <li>Uninstall <strong>WTS Proprietor Assistant</strong> from the phone.</li>
-          <li>Open the install page below and install version 1.3.3.</li>
-          <li>Sign in, then open this bell and tap <strong>Turn on notifications</strong>.</li>
+          <li>Open the install page below.</li>
+          <li>Install version 1.3.6 over the app you have.</li>
+          <li>Open the app, and tap the bell for your notices.</li>
         </ol>}
         {pushStatus === "old" && <a className="assistantPushLink" href="/assistant-app">Open the install page</a>}
 
@@ -1554,9 +1658,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           <li>Turn <strong>Allow notifications</strong> on.</li>
           <li>Come back here and tap <strong>Check again</strong>, then <strong>Send test</strong>.</li>
         </ol>}
-        {pushStatus === "blocked" && <p className="assistantPushHint">If WTS Proprietor Assistant is not in the app list, the old app is still installed — uninstall it, then install version 1.3.3 from the install page.</p>}
+        {pushStatus === "blocked" && <p className="assistantPushHint">If WTS Proprietor Assistant is not in the app list, the old app is still installed — uninstall it, then install version 1.3.6 from the install page.</p>}
 
-        {pushStatus === "unsupported" && <p className="assistantPushHint">On the phone, open the app or Chrome and finish the setup there.</p>}
+        {pushStatus === "unsupported" && <p className="assistantPushHint">{isApp ? "The bell always lists every notice. Each one opens its own detail." : "On the phone, open the app or Chrome and finish the setup there."}</p>}
 
         <div className="assistantPushActions">
           {(pushStatus === "off" || pushStatus === "blocked") && <button type="button" className="assistantPrimary" onClick={() => void turnOnPush()}>{pushStatus === "blocked" ? "Try again" : "Turn on notifications"}</button>}
@@ -1568,11 +1672,11 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         </div>
         {!!testNote && <p className={`assistantPushHint ${testState === "fail" ? "bad" : ""}`} role="status">{testNote}</p>}
         {pushStatus === "on" && <p className="assistantPushHint">The test comes from the app and opens this notice. If it does not arrive, check the phone is online and not in battery-saver for the app.</p>}
-        <button type="button" className="assistantGhost assistantNoticeBack" onClick={() => setNoticeView("list")}>← All notices</button>
+        <button type="button" className="assistantGhost assistantNoticeBack" onClick={backToNotices}>← All notices</button>
       </div>}
       {noticeView === "list" && <div className="assistantNoticeList">
         {detail ? <>
-          <button type="button" className="assistantGhost assistantNoticeBack" onClick={() => setDetail(null)}>← All notices</button>
+          <button type="button" className="assistantGhost assistantNoticeBack" onClick={backToNotices}>← All notices</button>
           <article className="assistantNoticeDetail">
             <h3>{detail.title}</h3>
             <p className="assistantNoticeWhen">{detail.actor ? `By ${detail.actor} · ` : ""}{new Date(detail.created_at).toLocaleString()}</p>
@@ -1596,8 +1700,12 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
             </div>}
           </article>
         </> : <>
+          {pushStatus !== "on" && <button type="button" className="assistantNoticeHint" onClick={openSettings}>
+            {isApp ? "Phone alerts are off in the app. Every notice is listed here." : pushStatus === "unsupported" ? "This browser cannot show phone alerts. Every notice is listed here." : "Phone alerts are off. Every notice is listed here."}
+            <span>Alerts</span>
+          </button>}
           {!!detailNote && <p className="assistantNoticeNote">{detailNote}</p>}
-          {!notices.length && <p className="assistantMuted">Nothing yet. School changes will appear here, and on your phone if alerts are on.</p>}
+          {!notices.length && <p className="assistantMuted">Nothing yet. School changes will appear here. <button type="button" className="assistantGhost" onClick={() => void loadNotices()}>Reload</button></p>}
           {notices.map((item) => <button key={item.notification_id} type="button" className={`assistantNoticeRow${item.read ? "" : " unread"}`} onClick={() => openNotice(item)}>
             <span className="assistantNoticeMeta"><strong>{item.title}</strong><time>{when(item.created_at)}</time></span>
             <span>{item.body}</span>
@@ -1694,7 +1802,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }}/>
         <div className="assistantComposerFoot">
           <div className="assistantAttachWrap">
-            <button type="button" className={`assistantAttach${attaching ? " busy" : ""}`} onClick={() => setAttachMenu((open) => !open)} disabled={busy} aria-label="Attach" aria-haspopup="menu" aria-expanded={attachMenu}>
+            <button type="button" className={`assistantAttach${attaching ? " busy" : ""}`} onClick={() => setAttachMenu((open) => !open)} disabled={busy || reading} aria-label="Attach" aria-haspopup="menu" aria-expanded={attachMenu}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg>
             </button>
             {attachMenu && <div className="assistantAttachMenu" role="menu">
@@ -1704,16 +1812,16 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }}>Recording sheet</button>
             </div>}
           </div>
-          <button type="button" className="assistantUsageLink" onClick={() => { setAttachMenu(false); setTab("usage"); }} title="Usage">{`${settings.usagePercent.toFixed(0)}% left`}</button>
-          <button className="assistantSend" type="submit" disabled={busy || pending.some((item) => item.uploading) || (!draft.trim() && !pending.length)} aria-label="Send">↑</button>
+          <button type="button" className="assistantUsageLink" onClick={() => openTab("usage")} title="Usage">{`${settings.usagePercent.toFixed(0)}% left`}</button>
+          <button className="assistantSend" type="submit" disabled={busy || reading || (!draft.trim() && !pending.length)} aria-label="Send">↑</button>
         </div>
       </form>
     </>}
 
     {tab === "models" && <div className="assistantPane">
       <div className="assistantPaneBar">
-        <button type="button" className="assistantGhost" onClick={() => setTab("chats")}>← Back to chat</button>
-        <button type="button" className="assistantGhost" onClick={() => setTab("usage")}>Usage</button>
+        <button type="button" className="assistantGhost" onClick={backToChat}>← Back to chat</button>
+        <button type="button" className="assistantGhost" onClick={() => openTab("usage")}>Usage</button>
       </div>
       <div className="assistantCard">
         <h2>Your models</h2>
@@ -1772,8 +1880,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
     {tab === "usage" && <div className="assistantPane">
       <div className="assistantPaneBar">
-        <button type="button" className="assistantGhost" onClick={() => setTab("chats")}>← Back to chat</button>
-        {showModels && <button type="button" className="assistantGhost" onClick={() => setTab("models")}>Models</button>}
+        <button type="button" className="assistantGhost" onClick={backToChat}>← Back to chat</button>
+        {showModels && <button type="button" className="assistantGhost" onClick={() => openTab("models")}>Models</button>}
       </div>
       <div className="assistantCard">
         <h2>Usage balance</h2>
@@ -1812,9 +1920,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {camera === "error" ? <>
           <button type="button" className="assistantPrimary" onClick={() => { stopCamera(); cameraRef.current?.click(); }}>Phone camera app</button>
           <button type="button" className="assistantGhost" onClick={() => { stopCamera(); galleryRef.current?.click(); }}>Gallery</button>
-          <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
+          <button type="button" className="assistantGhost" onClick={() => stopCamera()}>Close</button>
         </> : <>
-          <button type="button" className="assistantGhost" onClick={stopCamera}>Close</button>
+          <button type="button" className="assistantGhost" onClick={() => stopCamera()}>Close</button>
           <button type="button" className="assistantPrimary" onClick={shutter} disabled={camera !== "live" || !cameraReady}>Take photo</button>
         </>}
       </div>

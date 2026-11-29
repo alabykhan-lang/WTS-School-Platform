@@ -336,6 +336,9 @@
 /* Notice detail */
 .assistantNoticeBack { align-self: flex-start; }
 .assistantNoticeNote { margin: 0 0 8px; font-size: 13px; color: #8a4b12; }
+.assistantNoticeHint { display: flex; align-items: center; gap: 8px; text-align: left; padding: 9px 11px; border: 1px dashed #cfd8d3; background: #f8faf9; border-radius: 12px; font: inherit; font-size: 12.5px; line-height: 1.4; color: #4a5b63; cursor: pointer; }
+.assistantNoticeHint span { margin-left: auto; flex: none; font-weight: 700; color: var(--wts-green); }
+.assistantNoticeList .assistantMuted button { padding: 3px 9px; font-size: 12px; }
 .assistantNoticeDetail { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 8px; }
 .assistantNoticeDetail h3 { margin: 0; font-size: 19px; font-weight: 800; color: #13222e; }
 .assistantNoticeWhen { margin: 0; font-size: 12px; color: #7b8a90; }

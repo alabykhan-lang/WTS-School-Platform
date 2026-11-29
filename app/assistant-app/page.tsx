@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const APK = "/downloads/WTS-Proprietor-Assistant-v1.3.5.apk";
+const APK = "/downloads/WTS-Proprietor-Assistant-v1.3.6.apk";
 
 const page = { maxWidth: 620, margin: "0 auto", padding: "28px 20px 64px", lineHeight: 1.6 } as const;
 const warn = { border: "2px solid #b3261e", background: "#fdf0ef", color: "#7d1d18", borderRadius: 12, padding: "14px 16px", margin: "0 0 20px" } as const;
@@ -28,14 +28,17 @@ export default function AssistantAppPage() {
     <p style={{ letterSpacing: ".14em", fontSize: 12, fontWeight: 700, color: "#0f7c5c", margin: 0 }}>WAY TO SUCCESS</p>
     <h1 style={{ fontSize: 30, lineHeight: 1.2, color: "#071d3b", margin: "8px 0 12px" }}>Proprietor Assistant app</h1>
     <p style={{ margin: "0 0 20px", color: "#33415c" }}>
-      Version 1.3.5. Install the assistant on the phone. School notices then arrive from the app and open the app at that notice, not a browser tab.
+      Version 1.3.6. Install the assistant on the phone. This build fixes the Android back button, so it steps back through the app and only closes the app at the first screen.
     </p>
 
     <div style={warn}>
-      <strong>The old assistant app must be removed first.</strong>
+      <strong>The old assistant app (1.3.3 and below) must be removed first.</strong>
       <p style={{ margin: "8px 0 0" }}>
-        The old app was signed with a test key. Android cannot update over it, so the new file fails with “App not installed” while it is there.
+        Those builds were signed with a test key. Android cannot update over one, so the new file fails with “App not installed” while it is there.
         If you tap the old icon afterwards, it closes straight away.
+      </p>
+      <p style={{ margin: "8px 0 0" }}>
+        <strong>Already on 1.3.5?</strong> The new file is signed with the same key, so it installs straight over it — no removal needed.
       </p>
     </div>
 
@@ -50,7 +53,7 @@ export default function AssistantAppPage() {
 
     <div className="gate">
       <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>Step 2 — install the new app</h2>
-      <a href={APK} download style={button}>Download version 1.3.5 (Android)</a>
+      <a href={APK} download style={button}>Download version 1.3.6 (Android)</a>
       <p style={step}>Open the downloaded file. When Android asks, allow installs from this source.</p>
       <p style={step}>
         <strong>If the phone is a Samsung and the install is blocked</strong>, it is one of the two below:
@@ -80,7 +83,7 @@ export default function AssistantAppPage() {
       Questions? Ask the proprietor assistant on the website, or the school system agent.
     </p>
     <p style={{ color: "#5b6880", fontSize: 13 }}>
-      Previous versions: <a href="/downloads/WTS-Proprietor-Assistant-v1.3.2.apk" style={link}>1.3.2</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.3.1.apk" style={link}>1.3.1</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.3.0.apk" style={link}>1.3.0</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.2.0.apk" style={link}>1.2.0</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.1.0.apk" style={link}>1.1.0</a> (all need the old app removed first).
+      Previous versions: <a href="/downloads/WTS-Proprietor-Assistant-v1.3.5.apk" style={link}>1.3.5</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.3.2.apk" style={link}>1.3.2</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.3.1.apk" style={link}>1.3.1</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.3.0.apk" style={link}>1.3.0</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.2.0.apk" style={link}>1.2.0</a>, <a href="/downloads/WTS-Proprietor-Assistant-v1.1.0.apk" style={link}>1.1.0</a> (all need the old app removed first).
     </p>
   </main>;
 }
