@@ -202,10 +202,21 @@ assert.match(photo, /createWorker/);
 // not print confidence, and the old fixed score cut-off threw real pages away.
 assert.doesNotMatch(photo, /best\.score < 58/);
 assert.match(photo, /if \(best\.words\.length < 3 \|\| letters < 2\) return ""/);
+assert.match(photo, /if \(best\.words\.length < 5 && best\.score < 15\) return ""/);
 assert.match(photo, /const deadline = Date\.now\(\) \+ 45000/);
+// A squeezed, tall typeface reads as bars until the page is widened.
+assert.match(photo, /pageImage\(page, sharpness, angle, stretched\)/);
+// Every picture is kept in storage, so a poor read can be looked at again.
+assert.match(photo, /storage\/v1\/object\/assistant-photos/);
+assert.match(upload, /keepPhoto\(buffer, file\.type\)/);
+// The host refuses a body over 4.5 MB, so the route's own gate sits under it.
+assert.match(upload, /const MAX_BYTES = 4 \* 1024 \* 1024/);
 // The picture is sent again once if the connection drops, and failures say why.
-assert.match(ui, /if \(!response\) \(\{ response, value \} = await post\(\)\)/);
-assert.match(ui, /The connection dropped before the answer came back/);
+assert.match(ui, /The connection dropped while the picture was sending/);
+assert.match(ui, /response\.status === 413/);
+assert.match(ui, /AbortSignal\.timeout\(110000\)/);
+// A picture is made small on the phone before it is sent, under the host limit.
+assert.match(ui, /blob\.size <= 3_400_000/);
 // Six photos at once is what timed the function out, so three go at a time.
 assert.match(ui, /Math\.min\(3, files\.length\) \}, readWorker/);
 assert.match(ui, /Take photo/);
@@ -245,7 +256,7 @@ assert.match(ui, /body\.append\("files", prepared, prepared\.name \|\| file\.nam
 assert.match(ui, /prepared = await shrink/);
 assert.match(ui, /createImageBitmap/);
 assert.match(ui, /bad = read\.filter\(\(file\) => file\.failed\)\.length/);
-assert.match(ui, /for \(const quality of \[0\.85, 0\.72, 0\.6\]\)/);
+assert.match(ui, /for \(const quality of \[0\.85, 0\.72, 0\.6, 0\.5\]\)/);
 // The send button only waits for a send already running, never for a read.
 assert.match(ui, /disabled=\{busy \|\| reading \|\| \(!draft\.trim\(\) && !pending\.length\)\}/);
 // Back walks the in-app history before it leaves the app.

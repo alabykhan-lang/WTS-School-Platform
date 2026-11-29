@@ -6,15 +6,46 @@ import { createWorker, PSM } from "tesseract.js";
 export const MAX_TEXT = 60000;
 
 /** A photo of a sheet still has to become rows, so read the words off it. */
-type OcrWord = { text: string; confidence: number; x0: number; x1: number; y0: number; y1: number };
+type OcrWord = { text: string; confidence: number; x0: number; x1: number; y0: number; y1: number; line?: number };
 
-/** Rows are built from vertical position, not from what the reader guessed. */
+/**
+ * Rows are the reader's own lines when it gave them: a name and the marks
+ * beside it are one line of the sheet, and guessing the row from height alone
+ * splits a tall capital from the rest of its line.
+ */
 function wordsIntoRows(words: OcrWord[]) {
   const heights = words.map((word) => Math.max(word.y1 - word.y0, 1)).sort((a, b) => a - b);
   const typical = heights[Math.floor(heights.length / 2)] || 16;
   // Half a line of text. A row must not creep down the page one word at a
   // time, or a whole sheet with tight spacing becomes a single row.
   const band = Math.max(5, typical * 0.55);
+  const lined = words.filter((word) => word.line !== undefined);
+  if (lined.length >= words.length * 0.8) {
+    const groups = new Map<number, OcrWord[]>();
+    for (const word of lined) {
+      const key = word.line as number;
+      const group = groups.get(key) || [];
+      group.push(word);
+      groups.set(key, group);
+    }
+    // The reader sometimes puts every word on a line of its own, so two lines
+    // sitting at the same height are joined back into one sheet row.
+    const byHeight = [...groups.values()]
+      .map((group) => ({ group, middle: group.reduce((sum, word) => sum + (word.y0 + word.y1) / 2, 0) / group.length }))
+      .sort((a, b) => a.middle - b.middle);
+    const rows: OcrWord[][] = [];
+    let previous = -Infinity;
+    for (const entry of byHeight) {
+      if (rows.length && entry.middle - previous <= band) {
+        rows[rows.length - 1].push(...entry.group);
+        previous = (previous + entry.middle) / 2;
+      } else {
+        rows.push([...entry.group]);
+        previous = entry.middle;
+      }
+    }
+    return rows.map((row) => row.sort((a, b) => a.x0 - b.x0));
+  }
   const rows: { words: OcrWord[]; middle: number }[] = [];
   for (const word of [...words].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1) || a.x0 - b.x0)) {
     const middle = (word.y0 + word.y1) / 2;
@@ -79,19 +110,24 @@ type Block = { paragraphs?: { lines?: Line[] }[] };
  * made from a prepared copy: turned the right way up, enlarged, greyed and
  * sharpened, with one harder-contrast copy for a faint pencil or a shadow.
  */
-export async function pageImage(buffer: Buffer, sharpness: number, angle = 0) {
+export async function pageImage(buffer: Buffer, sharpness: number, angle = 0, stretch = 1) {
   const meta = await sharp(buffer, { failOn: "none" }).metadata();
-  const turned = (meta.orientation || 1) >= 5 ? meta.height || 0 : meta.width || 0;
+  const sidewaysMeta = (meta.orientation || 1) >= 5;
+  const pageWidth = (sidewaysMeta ? meta.height : meta.width) || 0;
+  const pageHeight = (sidewaysMeta ? meta.width : meta.height) || 0;
   // A whole sheet of names needs about 30px per line of text, so a small
   // picture is enlarged even when the phone saved it small.
   // 1800px is enough for a sheet's names and marks, and a smaller read is a
   // third of the work of a 2600px one — which is what the hosting timeout hit.
-  const width = Math.min(1800, Math.max(1300, Math.round(turned * 1.4)));
+  const width = Math.min(1800, Math.max(1300, Math.round(pageWidth * 1.4)));
+  // A stretch widens the page without making it taller, so a squeezed typeface
+  // is given normal letters while the read stays at the same weight.
+  const height = Math.round(width * (pageHeight / Math.max(pageWidth, 1)));
   let image = sharp(buffer, { failOn: "none" })
     .rotate()
     // Level the page: a tilted line is what puts a mark under the wrong name.
     .rotate(angle, { background: "#ffffff" })
-    .resize({ width, withoutEnlargement: false, fit: "inside" })
+    .resize({ width: Math.round(width * stretch), height, fit: "fill", withoutEnlargement: false })
     .greyscale()
     .normalise();
   // 1 is a firm copy. 2 is the hardest contrast, for pencil or a shadow.
@@ -190,9 +226,11 @@ export async function readWords(worker: Awaited<ReturnType<typeof createWorker>>
   const { data } = await worker.recognize(image, {}, { blocks: true });
   const blocks = (data as { blocks?: Block[] }).blocks || [];
   const words: OcrWord[] = [];
+  let lineNumber = 0;
   for (const block of blocks) {
     for (const paragraph of block.paragraphs || []) {
       for (const line of paragraph.lines || []) {
+        lineNumber += 1;
         for (const word of line.words || []) {
           const text = String(word.text || "").trim();
           const box = word.bbox;
@@ -201,7 +239,7 @@ export async function readWords(worker: Awaited<ReturnType<typeof createWorker>>
           // A smear is ignored, but a faint name still counts when the page
           // around it read well — the page score decides that.
           if (confidence < 12) continue;
-          words.push({ text, confidence, x0: Number(box.x0 || 0), x1: Number(box.x1 || 0), y0: Number(box.y0 || 0), y1: Number(box.y1 || 0) });
+          words.push({ text, confidence, x0: Number(box.x0 || 0), x1: Number(box.x1 || 0), y0: Number(box.y0 || 0), y1: Number(box.y1 || 0), line: lineNumber });
         }
       }
     }
@@ -237,6 +275,15 @@ export async function bestRead(worker: Awaited<ReturnType<typeof createWorker>>,
     // confident words — handwriting scores lower than print, so it must not
     // burn the whole time budget on repeats.
     if (best.score >= 55 || best.words.filter((word) => word.confidence >= 40).length >= 25) break;
+  }
+  // A sheet printed in a squeezed, tall typeface reads as a row of bars until
+  // the page is widened; only a weak read is worth that extra copy.
+  for (const [sharpness, stretched] of [[0, 1.7], [1, 2.1]] as const) {
+    if (best.score >= 72) break;
+    if (best.words.length && stopAt && Date.now() > stopAt) break;
+    let read: { words: OcrWord[]; score: number };
+    try { read = await readWords(worker, await pageImage(page, sharpness, angle, stretched), sharpness ? PSM.SPARSE_TEXT : PSM.SINGLE_BLOCK); } catch { continue; }
+    if (read.score > best.score) best = read;
   }
   return best;
 }
@@ -277,11 +324,11 @@ export async function readPhoto(buffer: Buffer) {
     // A page is readable when words and letters came back, however poor the
     // average confidence is: handwriting reads at about half the confidence of
     // print, and the old 58 cut-off threw away pages that were plainly there.
-    const real = best.words.filter((word) => word.confidence >= 40).length;
+    // Only a smear with almost nothing on it is called unreadable; a partial
+    // read is worth more to the proprietor than "no text at all".
     const letters = best.words.filter((word) => /[A-Za-z]/.test(word.text)).length;
     if (best.words.length < 3 || letters < 2) return "";
-    if (best.words.length < 8 && best.score < 34) return "";
-    if (real < 4 && best.score < 22) return "";
+    if (best.words.length < 5 && best.score < 15) return "";
 
     const rows = wordsIntoRows(best.words);
     const edges = pageColumns(best.words, rows);
@@ -289,6 +336,40 @@ export async function readPhoto(buffer: Buffer) {
     return lines.join("\n").slice(0, MAX_TEXT);
   } finally {
     await worker.terminate().catch(() => {});
+  }
+}
+
+const STORAGE_URL = process.env.WTS_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "https://wuftzyeajmsxdrbwaawl.supabase.co";
+const STORAGE_KEY = process.env.WTS_SUPABASE_PUBLISHABLE_KEY
+  || process.env.SUPABASE_PUBLISHABLE_KEY
+  || process.env.SUPABASE_ANON_KEY
+  || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1ZnR6eWVham1zeGRyYndhYXdsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4NjczNTgsImV4cCI6MjA4OTQ0MzM1OH0.QUeDRP1IpHCjvecqAOEZAqmMalEFlCLXylZP5D5iLog";
+
+/**
+ * Keep the picture the reader was given, so a read that came back wrong can be
+ * looked at again instead of asking the proprietor to take it a third time.
+ * A failed save never fails the read.
+ */
+export async function keepPhoto(buffer: Buffer, type: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  const name = `${day}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  try {
+    const response = await fetch(`${STORAGE_URL}/storage/v1/object/assistant-photos/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: STORAGE_KEY,
+        Authorization: `Bearer ${STORAGE_KEY}`,
+        "Content-Type": /^image\//i.test(type) ? type : "image/jpeg",
+        "x-upsert": "false",
+      },
+      body: new Uint8Array(buffer),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok ? name : "";
+  } catch {
+    return "";
   }
 }
 

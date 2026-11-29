@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import * as XLSX from "xlsx";
 import { workspaceSessionFromRequest } from "../../workspace-session/_lib";
 import { currentSession, registry } from "../engine";
-import { MAX_TEXT, fixNames, readPhoto } from "../photo";
+import { MAX_TEXT, fixNames, keepPhoto, readPhoto } from "../photo";
 import { nameKey } from "../photo";
 import type { RosterName } from "../photo";
 
@@ -10,7 +10,9 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 /** A recording sheet or a photo of one is small; anything bigger is not. */
-const MAX_BYTES = 8 * 1024 * 1024;
+// The host refuses a request body over 4.5 MB before the app even runs, so the
+// route's own gate sits under it and answers in words instead of a bare page.
+const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_FILES = 10;
 const MAX_ROWS = 500;
 const MAX_COLUMNS = 25;
@@ -101,10 +103,13 @@ export async function POST(request: NextRequest) {
   const roster = takesPhoto ? await learnerNames(request).catch(() => [] as RosterName[]) : [];
   const items = await pool(files, 3, async (file) => {
     const name = named(file);
-    if (file.size > MAX_BYTES) return { ok: false, code: "ASSISTANT_FILE_TOO_LARGE", detail: "Keep each file under 8 MB.", name };
+    if (file.size > MAX_BYTES) return { ok: false, code: "ASSISTANT_FILE_TOO_LARGE", detail: "That picture is too large to send. Take it again so the phone saves a smaller one.", name };
     const buffer = Buffer.from(await file.arrayBuffer());
     try {
       if (isImage(name, file.type)) {
+        // The picture is kept before it is read, so a poor read can be looked
+        // at again without another trip to the phone.
+        const stored = await keepPhoto(buffer, file.type);
         let text = "";
         try {
           text = await readPhoto(buffer);
@@ -114,11 +119,11 @@ export async function POST(request: NextRequest) {
         }
         // A blank read is the honest answer, and the chip is marked unread so
         // the model asks for a clearer picture instead of guessing.
-        if (!text) return { ok: false, code: "ASSISTANT_PHOTO_UNREADABLE", detail: "That photo was too blurred or too dim to read. Take it again in good light with the whole sheet in the frame, or send the sheet as Excel or CSV.", name };
+        if (!text) return { ok: false, code: "ASSISTANT_PHOTO_UNREADABLE", detail: "That photo was too blurred or too dim to read. Take it again in good light with the whole sheet in the frame, or send the sheet as Excel or CSV.", name, stored };
         // A name the roster clearly knows is put right; a line it cannot place
         // is marked so the model asks instead of guessing.
         if (roster.length) text = text.split("\n").map((line) => fixNames(line, roster)).join("\n");
-        return { ok: true, kind: "photo", name, text, rows: text.split("\n").length, columns: 0 };
+        return { ok: true, kind: "photo", name, text, rows: text.split("\n").length, columns: 0, stored };
       }
       if (isSheet(name, file.type)) {
         let rows: unknown[][] = [];

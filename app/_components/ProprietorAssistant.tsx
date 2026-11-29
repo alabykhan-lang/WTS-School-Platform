@@ -10,7 +10,7 @@ function attachIcon(kind: "sheet" | "photo" | "file") {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 5h16v14H4Z"/><path d="M4 10h16M9 5v14M15 5v14"/></svg>;
 }
 
-type Attachment = { id: string; name: string; kind: "sheet" | "photo" | "file"; text: string; rows: number; preview?: string; uploading?: boolean; failed?: boolean };
+type Attachment = { id: string; name: string; kind: "sheet" | "photo" | "file"; text: string; rows: number; preview?: string; uploading?: boolean; failed?: boolean; note?: string };
 type Message = { role: "user" | "assistant"; content: string; failed?: boolean; doc?: CardDoc; document?: boolean; files?: Attachment[]; sheet?: string; sheetName?: string; sheetKind?: "sheet" | "photo" | "file" };
 type Model = { id: string; label: string; description?: string; url?: string; providerId?: string };
 type Thread = { id: string; title: string; messages: Message[]; updatedAt: number };
@@ -1107,13 +1107,13 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           const index = nextFile++;
           const item = files[index];
           const chosen = queue[index];
-          if (!chosen) { read[index] = { ...item, uploading: false, failed: true }; continue; }
+          if (!chosen) { read[index] = { ...item, uploading: false, failed: true, note: "The picture was lost when the app was closed. Attach it again." }; continue; }
           try {
             const answer = await readOne(chosen.file, chosen.forcePhoto);
             // An unreadable picture still rides on the message, marked "unread",
             // so the model can say so instead of the file vanishing.
-            read[index] = !answer.ok
-              ? { ...item, uploading: false, failed: true }
+            read[index] = answer.ok === false
+              ? { ...item, uploading: false, failed: true, note: answer.detail }
               : { ...item, uploading: false, failed: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) };
           } catch {
             read[index] = { ...item, uploading: false, failed: true };
@@ -1128,7 +1128,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       setReading(false); setAttaching(false);
     }
     await run(threadId, updated);
-    if (bad) setNotice(`${bad === 1 ? readFiles.find((file) => file.failed)?.name || "One file" : `${bad} files`} could not be read. The rest was sent.`);
+    if (bad) setNotice(`${bad === 1 ? `${readFiles.find((file) => file.failed)?.name || "One file"} could not be read. ${readFiles.find((file) => file.failed)?.note || ""}`.trim() : `${bad} files could not be read.`} The rest was sent.`);
   }
 
   const MAX_FILES = 10;
@@ -1176,27 +1176,36 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   /** Reads one attached file on the server. Called from send, never from attach. */
-  async function readOne(file: File, forcePhoto: boolean) {
+  async function readOne(file: File, forcePhoto: boolean): Promise<{ ok: true; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number } | { ok: false; detail: string }> {
     // A phone photo can be 9 MB; resize before the wire, but never lose the
     // chip when the decoder or the shrink fails.
-    const prepared = await shrink(file, forcePhoto);
+    const prepared = await shrink(file, forcePhoto).catch(() => file);
     const body = new FormData();
     body.append("files", prepared, prepared.name || file.name);
-    const post = async () => {
-      const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
+    const send = async () => {
+      const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body, signal: AbortSignal.timeout(110000) });
+      // A body the host refuses comes back as a web page, not JSON.
       const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
       return { response, value };
     };
-    let { response, value } = await post().catch((error) => {
-      if (error instanceof TypeError) return null as never;
-      throw error;
-    });
-    // A dropped connection is not a bad photo: send the one picture once more
-    // before the chip is marked unread.
-    if (!response) ({ response, value } = await post());
+    let attempt: Awaited<ReturnType<typeof send>>;
+    try {
+      attempt = await send();
+    } catch {
+      // A dropped connection is not a bad photo: send the one picture once more.
+      try {
+        attempt = await send();
+      } catch {
+        return { ok: false, detail: "The connection dropped while the picture was sending. Try again." };
+      }
+    }
+    const { response, value } = attempt;
+    if (response.status === 413) return { ok: false, detail: "That picture is too large to send. Take it again." };
+    if (response.status === 401 || response.status === 403) return { ok: false, detail: "Your sign-in expired. Reload the page and sign in again." };
     const answer = value?.items?.[0];
-    if (!response.ok || !value?.ok || !answer) throw new Error(value?.detail || "That file could not be read.");
-    return answer;
+    if (!response.ok || !value?.ok || !answer) return { ok: false, detail: value?.detail || "That file could not be read." };
+    if (answer.ok === false) return { ok: false, detail: answer.detail || "That photo was too blurred or too dim to read. Take it again in good light." };
+    return { ...answer, ok: true };
   }
 
   function removePending(id: string) {
@@ -1313,9 +1322,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   /**
-   * Phone photos arrive at 4000px and several megabytes. The platform and the
-   * server both refuse a big body, so shrink to 2200px — a sheet of names needs
-   * the height — and step the quality down until the file is small enough.
+   * Phone photos arrive at 4000px and several megabytes. The host refuses a
+   * body over 4.5 MB before the app runs at all, so the picture is made small
+   * here — at most 3.4 MB — and never leaves the phone bigger than that.
    */
   async function shrink(file: File, forcePhoto = false): Promise<File> {
     if (!forcePhoto && !/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
@@ -1326,22 +1335,29 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
       const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
       if (!width || !height) return named;
-      const scale = Math.min(1, 2200 / Math.max(width, height));
-      if (scale === 1 && named.size < 2_200_000) return named;
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
       const context = canvas.getContext("2d");
-      if (!context) return file;
-      context.drawImage(source, 0, 0, canvas.width, canvas.height);
-      let blob: Blob | null = null;
-      for (const quality of [0.85, 0.72, 0.6]) {
-        blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-        if (blob && blob.size <= 3_000_000) break;
-      }
-      if (!blob || blob.size >= named.size) return named;
+      if (!context) return named;
       const name = named.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg";
-      return new File([blob], name, { type: "image/jpeg" });
+      let smallest: Blob | null = null;
+      // Three sizes, then smaller and softer while the picture is still too
+      // heavy for the host. 2200px is the sharpest read a sheet of names needs.
+      for (const size of [2200, 1800, 1400, 1200]) {
+        const scale = Math.min(1, size / Math.max(width, height));
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+        for (const quality of [0.85, 0.72, 0.6, 0.5]) {
+          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+          if (!blob) continue;
+          if (!smallest || blob.size < smallest.size) smallest = blob;
+          if (blob.size <= 3_400_000) return new File([blob], name, { type: "image/jpeg" });
+        }
+      }
+      // Still heavy at the smallest size: send the smallest try rather than the
+      // original, and let the server say so if it is still refused.
+      if (smallest) return new File([smallest], name, { type: "image/jpeg" });
+      return named;
     } catch {
       return named;
     } finally {
@@ -1381,7 +1397,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       if (!files.length) return { role: message.role, content: message.content };
       const blocks = files.map((file) => {
         const head = file.kind === "photo" ? `[Photo attached: "${file.name}"]` : file.kind === "file" ? `[File attached: "${file.name}"]` : `[Recording sheet "${file.name}"]`;
-        const body = file.text ? file.kind === "photo" ? `\n[Text read from the photo]\n${file.text}` : `\n${file.text}` : file.failed ? "\n[This one could not be read]" : "";
+        const body = file.text ? file.kind === "photo" ? `\n[Text read from the photo]\n${file.text}` : `\n${file.text}` : file.failed ? `\n[This one could not be read${file.note ? `: ${file.note.replace(/\.$/, "")}` : ""}]` : "";
         return `${head}${body}`;
       });
       return { role: message.role, content: `${message.content}\n\n${blocks.join("\n\n")}` };
@@ -1812,7 +1828,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       {notice && <div className="assistantNotice" role="status">{notice}</div>}
       <form className="assistantComposer" onSubmit={send}>
         {!!pending.length && <div className="assistantSheetRow">
-          {pending.map((item) => <span key={item.id} className={`assistantSheetChip${item.uploading ? " reading" : ""}${item.failed ? " failed" : ""}`} title={item.failed ? `${item.name} — could not be read` : item.name}>
+          {pending.map((item) => <span key={item.id} className={`assistantSheetChip${item.uploading ? " reading" : ""}${item.failed ? " failed" : ""}`} title={item.failed ? `${item.name} — ${item.note || "could not be read"}` : item.name}>
             <span className="assistantSheetThumb">{attachIcon(item.kind)}{item.preview && <img src={item.preview} alt=""/>}</span>
             <span className="assistantSheetName">{item.name}</span>
             {item.uploading ? " · reading…" : item.failed ? " · unread" : item.kind === "sheet" && item.rows ? ` · ${item.rows} rows` : ""}
