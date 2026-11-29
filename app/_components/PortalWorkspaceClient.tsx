@@ -256,7 +256,7 @@ function friendlyError(code?: string) {
   const messages: Record<string, string> = {
     INVALID_LOGIN: "The staff number, official email or password was not accepted.",
     LOGIN_AND_PASSWORD_REQUIRED: "Enter your staff number or official email and password.",
-    ACCOUNT_NOT_ACTIVE: "This staff account is not active. Please contact authorised school management.",
+    ACCOUNT_NOT_ACTIVE: "No password has been set on this staff account yet, so an old one will not work. Set one in Forgot Password with your staff email and the school key, then sign in with it.",
     ACCOUNT_TEMPORARILY_LOCKED: "This account is temporarily locked. Please contact authorised school management for recovery.",
     RESULT_ACCESS_NOT_GRANTED: "This account does not currently have an active Results grant.",
     CENTRAL_REGISTRY_ACCESS_NOT_GRANTED: "This account does not currently have authorised Administration access.",
@@ -266,7 +266,7 @@ function friendlyError(code?: string) {
     STAFF_SESSION_REQUIRED: "Your session is no longer active. Please sign in again.",
     RESULT_SESSION_REQUIRED: "Your session is no longer active. Please sign in again.",
     INVALID_CURRENT_PASSWORD: "The current password was not accepted.",
-    PASSWORD_REQUIREMENTS_NOT_MET: "Use at least 10 characters with uppercase, lowercase and a number.",
+    PASSWORD_REQUIREMENTS_NOT_MET: "Use at least 7 characters. Any letters, numbers or symbols will do.",
     IDENTITY_SERVICE_UNAVAILABLE: "The identity service is temporarily unavailable. Please try again later.",
   };
   return messages[code || ""] || "The protected service could not complete that request.";
@@ -315,6 +315,8 @@ export function PortalSignIn() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"error" | "success" | "info">("error");
+  /** An unactivated account is sent straight to the password route. */
+  const [needsRecovery, setNeedsRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [returnTo, setReturnTo] = useState("/assistant");
 
@@ -328,6 +330,7 @@ export function PortalSignIn() {
     setBusy(true);
     setMessage("");
     setMessageTone("error");
+    setNeedsRecovery(false);
     try {
       const result = await workspaceSessionRequest<LoginResponse>("login", { login: login.trim(), password });
       if (result.must_change_password) {
@@ -338,7 +341,9 @@ export function PortalSignIn() {
       }
       window.location.assign(returnTo);
     } catch (error) {
-      setMessage(friendlyError(error instanceof Error ? error.message : undefined));
+      const code = error instanceof Error ? error.message : undefined;
+      setNeedsRecovery(code === "ACCOUNT_NOT_ACTIVE" || code === "ACCOUNT_TEMPORARILY_LOCKED");
+      setMessage(friendlyError(code));
       setMessageTone("error");
     } finally {
       setBusy(false);
@@ -394,19 +399,19 @@ export function PortalSignIn() {
         </form> : <form className="portalAuthForm" onSubmit={submitPasswordChange}>
           <label>New password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showNewPassword ? "text" : "password"} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showNewPassword ? "text" : "password"} required minLength={7} maxLength={512} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
               <button className="portalPasswordToggle" type="button" aria-pressed={showNewPassword} onClick={() => setShowNewPassword((value) => !value)}>{showNewPassword ? "Hide password" : "Show password"}</button>
             </span>
           </label>
           <label>Confirm new password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showConfirmPassword ? "text" : "password"} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showConfirmPassword ? "text" : "password"} required minLength={7} maxLength={512} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
               <button className="portalPasswordToggle" type="button" aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((value) => !value)}>{showConfirmPassword ? "Hide password" : "Show password"}</button>
             </span>
           </label>
           <button className="primaryButton" disabled={busy} type="submit">{busy ? "Updating password…" : "Create new password"}</button>
         </form>}
-        <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + messageTone} role="status" aria-live="polite">{message}</p>
+        <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + messageTone} role="status" aria-live="polite">{message}{needsRecovery ? <> <Link className="portalAuthRecovery" href={`/portal/account-recovery${login.trim() ? `?login=${encodeURIComponent(login.trim())}` : ""}`}>Forgot Password</Link></> : null}</p>
         <div className="portalEntryActions" aria-label="Account help">
           <Link href="/portal/account-recovery">Forgot Password</Link>
           <Link href="/portal/register">New Staff Registration</Link>

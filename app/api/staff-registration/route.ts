@@ -38,7 +38,8 @@ export async function POST(request: NextRequest) {
   const emergencyContact = optionalText(body, "emergencyContact", 240);
   const photo = optionalText(body, "photo", 300000);
   const password = typeof body.password === "string" ? body.password : "";
-  if (password.length < 10 || password.length > 512 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+  // Seven characters is the whole rule; no capitals or digits are demanded.
+  if (password.length < 7 || password.length > 512) {
     return json({ ok: false, code: "PASSWORD_REQUIREMENTS_NOT_MET" }, 400);
   }
 

@@ -11,7 +11,7 @@ function friendlyMessage(code: string) {
     SHARED_TEACHER_CODE_REQUIRED: "Enter your staff email and the shared WTS teacher code.",
     SHARED_TEACHER_CODE_INVALID: "That login and school key did not match an active teacher record.",
     PASSWORD_CONFIRMATION_REQUIRED: "Enter the new password twice, matching.",
-    PASSWORD_REQUIREMENTS_NOT_MET: "Use at least 10 characters with uppercase, lowercase and a number.",
+    PASSWORD_REQUIREMENTS_NOT_MET: "Use at least 7 characters. Any mix of letters, numbers or symbols is accepted.",
     RECOVERY_SERVICE_UNAVAILABLE: "The password service is unavailable. Please try again shortly.",
     RECOVERY_SERVICE_INVALID_RESPONSE: "The request could not be completed. Please try again.",
     RECOVERY_SERVICE_NOT_CONFIGURED: "Password management is not configured. Please contact authorised school management.",
@@ -39,6 +39,7 @@ export default function AccountRecoveryPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setToken(params.get("token") || "");
+    setLogin(params.get("login") || "");
     setReady(true);
   }, []);
 
@@ -93,7 +94,7 @@ export default function AccountRecoveryPage() {
         <p>
           {tokenFlow
             ? "Choose a new password to continue using the School Portal."
-            : "Staff sign in normally with the password they already have. Use this page only when you have forgotten it: enter your staff email and the shared WTS teacher code, then choose a new password."}
+            : "This is where a staff password is set. Use it if you have never been given one, or if you have forgotten yours: enter your staff email and the shared school key, then choose a password of at least 7 characters."}
         </p>
         {!ready ? <p className="portalEntryNotice">Preparing the secure form…</p> : null}
 
@@ -106,16 +107,16 @@ export default function AccountRecoveryPage() {
           </label> : null}
           <label>New password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={10} maxLength={512} value={password} onChange={(event) => setPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={512} value={password} onChange={(event) => setPassword(event.target.value)} />
               <button className="portalPasswordToggle" type="button" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide password" : "Show password"}</button>
             </span>
           </label>
           <label>Confirm new password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={10} maxLength={512} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={512} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
             </span>
           </label>
-          <p className="portalFormHelp">Use at least 10 characters with uppercase, lowercase and a number. Registry management holds the school key.</p>
+          <p className="portalFormHelp">At least 7 characters, no capitals or numbers needed. Registry management holds the school key.</p>
           <button className="primaryButton" disabled={busy} type="submit">{busy ? "Saving password…" : "Reset Password"}</button>
         </form> : null}
 

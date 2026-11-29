@@ -67,6 +67,8 @@ const ERRORS: Record<string, string> = {
   STAFF_SESSION_REQUIRED: "Your sign-in expired. Reload the page and sign in again.",
   STAFF_SESSION_NOT_ACTIVE: "Your sign-in expired. Reload the page and sign in again.",
   PROPRIETOR_ACCESS_REQUIRED: "This account does not have proprietor or developer access.",
+  ACCOUNT_NOT_ACTIVE: "No password is set on this account yet. Use Forgot Password on the sign-in page with your staff email and the school key, then sign in with the new one.",
+  ACCOUNT_TEMPORARILY_LOCKED: "This account is locked after failed attempts. It unlocks on its own, or set a new password in Forgot Password.",
 };
 
 type Effort = "low" | "medium" | "high";
