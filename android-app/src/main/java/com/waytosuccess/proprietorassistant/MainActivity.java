@@ -82,6 +82,9 @@ public class MainActivity extends Activity {
     private Uri target;
     private boolean trustedLaunched;
     private boolean showingPage;
+    private boolean needsDrain;
+    private String trustNote = "Tap here to open in Chrome (notices need Chrome)";
+    private TextView trustStrip;
     /** The browser that answered. Our own filter also matches the address, so
      *  every outbound intent names it explicitly or it bounces straight back. */
     private String browserPackage;
@@ -119,6 +122,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Back in front: drain once, so anything queued while away is not held.
+        WebView web = currentWebView();
+        if (web != null) {
+            web.evaluateJavascript(
+                "fetch('/api/assistant/notifications/dispatch',{method:'POST',credentials:'same-origin'})" +
+                ".catch(function(){})", null);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         unbind();
@@ -139,14 +154,17 @@ public class MainActivity extends Activity {
      */
     private void start(Uri url) {
         List<String> browsers = customTabBrowsers();
-        Log.i(TAG, "start " + url + " browsers=" + browsers);
-        if (browsers.isEmpty()) {
-            showPage(url);
-            return;
+        if (!browsers.isEmpty()) {
+            browserPackage = browsers.get(0);
+            logTrustCheck(browsers.get(0));
         }
-        browserPackage = browsers.get(0);
-        logTrustCheck(browsers.get(0));
-        connectTrusted(url, browsers, 0, 0);
+        Log.i(TAG, "start " + url + " in-app, browsers=" + browsers);
+        // Chrome refuses the Trusted Web Activity handshake on Mubarak's phone
+        // even though the site's asset links list this app's certificate, so a
+        // TWA launch there ends as a browser tab. The tab is what he keeps
+        // seeing, so the app now shows the assistant itself and offers Chrome
+        // as an action instead of making a tab the normal result.
+        showPage(url);
     }
 
     private List<String> customTabBrowsers() {
@@ -259,6 +277,11 @@ public class MainActivity extends Activity {
                 links = "unreachable";
             }
             Log.i(TAG, "trust: browser=" + packageName + " cert=" + cert + " assetlinks=" + links);
+            final String summary = "link check: " + links + " \u00b7 tap to open in Chrome";
+            runOnUiThread(() -> {
+                trustNote = summary;
+                if (trustStrip != null) trustStrip.setText(summary);
+            });
         }, "trust-check").start();
     }
 
@@ -291,15 +314,42 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A notice tapped while the app is already open. */
+    /**
+     * A notice tapped while the app is already open. 1.3.2 built a TWA builder
+     * and then called buildCustomTabsIntent() on it, so even a running app
+     * opened a Custom Tab here. Bind Chrome and launch a real TWA.
+     */
     private void launchTrustedAgain() {
+        final Uri url = target;
+        String chrome = CHROME;
+        CustomTabsServiceConnection connection = new CustomTabsServiceConnection() {
+            @Override
+            public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
+                if (launchTrusted(url, client, name.getPackageName())) {
+                    trustedLaunched = true;
+                    showingPage = false;
+                }
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                // The page behind still works.
+            }
+        };
         try {
-            CustomTabsIntent tab = builder(target).buildCustomTabsIntent();
-            if (browserPackage != null) tab.intent.setPackage(browserPackage);
-            tab.launchUrl(this, target);
+            if (CustomTabsClient.bindCustomTabsService(this, chrome, connection)) {
+                boundConnection = connection;
+            } else {
+                launchCustomTab(url);
+            }
         } catch (Throwable ignored) {
-            showPage(target);
+            launchCustomTab(url);
         }
+    }
+
+    /** The strip's action: the same page in Chrome, where web push lives. */
+    private void openInChrome() {
+        launchCustomTab(target);
     }
 
     private TrustedWebActivityIntentBuilder builder(Uri url) {
@@ -344,9 +394,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The page itself, in a plain WebView: no Chrome, no asset links, no session.
-     * Web push needs Chrome, so this is the floor below the TWA rather than the
-     * first choice, but it always draws something.
+     * The page itself, in a plain WebView: no Chrome, no asset links, no
+     * session, and it always draws. A thin strip underneath carries the link
+     * check result for the record and a way into Chrome, where web push lives.
      */
     private void showPage(Uri url) {
         handler.removeCallbacksAndMessages(null);
@@ -383,10 +433,45 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
+
+            @Override
+            public void onPageFinished(WebView view, String address) {
+                // While this page is open it drains the queue, so a finished task
+                // is not held for the minute cron. Plain fetch, the page's own
+                // cookie authenticates it.
+                view.evaluateJavascript(
+                    "(function(){if(window.__wtsDrain)return;window.__wtsDrain=1;" +
+                    "setInterval(function(){fetch('/api/assistant/notifications/dispatch'," +
+                    "{method:'POST',credentials:'same-origin'}).catch(function(){})},30000);})()", null);
+                if (needsDrain) {
+                    needsDrain = false;
+                    view.evaluateJavascript(
+                        "fetch('/api/assistant/notifications/dispatch',{method:'POST',credentials:'same-origin'})" +
+                        ".catch(function(){})", null);
+                }
+            }
         });
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF092746);
+        box.addView(web, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView strip = new TextView(this);
+        strip.setText(trustNote);
+        strip.setTextSize(11);
+        strip.setTextColor(0xFF9FB3C8);
+        strip.setBackgroundColor(0xFF071D3B);
+        int pad = Math.round(10 * getResources().getDisplayMetrics().density);
+        strip.setPadding(pad, pad / 2, pad, pad / 2);
+        strip.setOnClickListener(v -> openInChrome());
+        box.addView(strip, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        trustStrip = strip;
+
         web.loadUrl(url.toString());
-        setContentView(web, new ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(box);
     }
 
     /** Back steps through the in-app page before it leaves the app. */

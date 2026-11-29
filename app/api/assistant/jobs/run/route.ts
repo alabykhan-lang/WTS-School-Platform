@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
       const sessionId = String(stored?.session_id || "");
       const sessionSecret = String(stored?.session_secret || "");
       if (!sessionId || !sessionSecret) {
-        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The job lost its session.", "ASSISTANT_SESSION_LOST");
+        await failJob(request, { id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The job lost its session.", "ASSISTANT_SESSION_LOST");
         return Response.json({ ok: false, code: "ASSISTANT_SESSION_LOST" }, { headers: noStoreHeaders() });
       }
       const context = await callPrivilegedRpc<Record<string, unknown>>("school_staff_workspace_read_session_api", {
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
         p_session_secret: sessionSecret,
       }).catch(() => ({ ok: false }));
       if (context?.ok !== true) {
-        await failJob({ id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The sign-in ended before the request finished.", "STAFF_SESSION_NOT_ACTIVE");
+        await failJob(request, { id: sessionId, secret: sessionSecret, context: {} }, jobId, String(claim.thread_id || ""), String(stored?.person_id || ""), "The sign-in ended before the request finished.", "STAFF_SESSION_NOT_ACTIVE");
         return Response.json({ ok: false, code: "STAFF_SESSION_NOT_ACTIVE" }, { headers: noStoreHeaders() });
       }
       current = { id: sessionId, secret: sessionSecret, context };
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (payloadResult.ok === true || finished) {
-      await notifyJob(current, jobId, threadId, payloadResult, String(payload.person_id || "")).catch(() => null);
+      await notifyJob(request, current, jobId, threadId, payloadResult, String(payload.person_id || "")).catch(() => null);
     }
 
     return Response.json({ ok: true, status }, { headers: noStoreHeaders() });
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
 }
 
 /** The completion notice is a normal notification, so it also lands in the bell. */
-async function notifyJob(current: { context: Record<string, unknown> }, jobId: string, threadId: string, result: Record<string, unknown>, personId: string) {
+async function notifyJob(request: NextRequest, current: { context: Record<string, unknown> }, jobId: string, threadId: string, result: Record<string, unknown>, personId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(personId)) return;
   const ok = result.ok === true;
   const text = String(result.text || result.detail || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
@@ -154,10 +154,16 @@ async function notifyJob(current: { context: Record<string, unknown> }, jobId: s
     p_url: threadId ? `/assistant?chat=${encodeURIComponent(threadId)}&job=${encodeURIComponent(jobId)}` : "/assistant",
     p_meta: { job_id: jobId, ok },
   });
+  // Push it now. The minute cron would otherwise hold a finished-task notice.
+  await fetch(new URL("/api/assistant/notifications/dispatch", request.url).href, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-assistant-tick": process.env.ASSISTANT_TICK_SECRET || "" },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
 }
 
 /** A job that cannot run any more writes its reason, and the app is told. */
-async function failJob(current: CurrentSession, jobId: string, threadId: string, personId: string, reason: string, code: string) {
+async function failJob(request: NextRequest, current: CurrentSession, jobId: string, threadId: string, personId: string, reason: string, code: string) {
   const result = { ok: false, code, detail: reason, text: reason, model: "" };
   await callPrivilegedRpc("school_assistant_job_upsert", {
     p_session_id: current.id,
@@ -166,5 +172,5 @@ async function failJob(current: CurrentSession, jobId: string, threadId: string,
     p_status: "error",
     p_result: result,
   }).catch(() => null);
-  await notifyJob(current, jobId, threadId, result, personId).catch(() => null);
+  await notifyJob(request, current, jobId, threadId, result, personId).catch(() => null);
 }
