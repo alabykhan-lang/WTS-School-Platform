@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.net.Uri;
@@ -63,6 +64,11 @@ public class MainActivity extends Activity {
     private static final String HOST = "wts-school-platform.vercel.app";
     private static final String HOME = "https://" + HOST + "/assistant";
     private static final String TAG = "WTS-TWA";
+    /** Chrome first, always. A phone with another default browser (Brave, Edge, a
+     *  vendor browser) answers the Custom Tabs query first, and a browser whose
+     *  Trusted Web Activity support or Digital Asset Links verifier differs
+     *  degrades the launch to a bare tab with a "Running in Chrome" banner. */
+    private static final String CHROME = "com.android.chrome";
 
     /** How long one browser may take to hand over a session before the next is tried. */
     private static final long FIRST_TIMEOUT_MS = 6000;
@@ -139,6 +145,7 @@ public class MainActivity extends Activity {
             return;
         }
         browserPackage = browsers.get(0);
+        logTrustCheck(browsers.get(0));
         connectTrusted(url, browsers, 0, 0);
     }
 
@@ -149,6 +156,10 @@ public class MainActivity extends Activity {
             String name = info.serviceInfo == null ? null : info.serviceInfo.packageName;
             if (name != null && !packages.contains(name)) packages.add(name);
         }
+        // Chrome is the only browser whose Trusted Web Activity we can rely on, and
+        // notification delegation needs it. Move it to the head whatever order the
+        // package manager returned.
+        if (packages.remove(CHROME)) packages.add(0, CHROME);
         return packages;
     }
 
@@ -206,6 +217,49 @@ public class MainActivity extends Activity {
             unbind();
             connectTrusted(url, browsers, index + 1, round);
         }, round == 0 ? FIRST_TIMEOUT_MS : SECOND_TIMEOUT_MS);
+    }
+
+    /**
+     * Records what Chrome will decide later, so a run that comes back as a bare
+     * tab says why: the certificate this build is signed with, and whether the
+     * site's asset links list it. Off the main thread and never blocking the
+     * launch; a network failure just means "unknown".
+     */
+    private void logTrustCheck(final String packageName) {
+        new Thread(() -> {
+            String cert = "unknown";
+            String links = "unchecked";
+            try {
+                android.content.pm.Signature[] signatures =
+                    getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES)
+                        .signingInfo.getApkContentsSigners();
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest.digest(signatures[0].toByteArray())) hex.append(String.format("%02X:", b));
+                cert = hex.substring(0, hex.length() - 1).toLowerCase();
+            } catch (Throwable ignored) {
+                // Straight through as unknown.
+            }
+            try {
+                java.net.HttpURLConnection request = (java.net.HttpURLConnection)
+                    new java.net.URL("https://" + HOST + "/.well-known/assetlinks.json").openConnection();
+                request.setConnectTimeout(8000);
+                request.setReadTimeout(8000);
+                java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+                java.io.InputStream in = request.getInputStream();
+                byte[] chunk = new byte[4096];
+                int read;
+                while ((read = in.read(chunk)) > 0) body.write(chunk, 0, read);
+                in.close();
+                String json = body.toString("UTF-8").toLowerCase();
+                boolean pack = json.contains(getPackageName().toLowerCase());
+                boolean finger = json.contains(cert);
+                links = pack && finger ? "listed" : (pack ? "package listed, cert differs" : "package missing");
+            } catch (Throwable offline) {
+                links = "unreachable";
+            }
+            Log.i(TAG, "trust: browser=" + packageName + " cert=" + cert + " assetlinks=" + links);
+        }, "trust-check").start();
     }
 
     /** A browser answered: warm it, take a session, and launch. */

@@ -12,7 +12,7 @@ type LoginResponse = {
 
 function friendlyError(code?: string) {
   const messages: Record<string, string> = {
-    INVALID_LOGIN: "The staff number, official email or password was not accepted.",
+    INVALID_LOGIN: "The staff number, official email or password was not accepted. If the password was filled in for you, tap Show password, clear it and type it again.",
     LOGIN_AND_PASSWORD_REQUIRED: "Enter your staff number or official email and password.",
     ACCOUNT_NOT_ACTIVE: "This staff account is not active. Please contact authorised school management.",
     ACCOUNT_TEMPORARILY_LOCKED: "This account is temporarily locked. Please contact authorised school management for recovery.",
