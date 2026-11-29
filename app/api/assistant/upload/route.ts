@@ -119,7 +119,10 @@ export async function POST(request: NextRequest) {
         }
         // A blank read is the honest answer, and the chip is marked unread so
         // the model asks for a clearer picture instead of guessing.
-        if (!text) return { ok: false, code: "ASSISTANT_PHOTO_UNREADABLE", detail: "That photo was too blurred or too dim to read. Take it again in good light with the whole sheet in the frame, or send the sheet as Excel or CSV.", name, stored };
+        // The reader is a print reader: a printed sheet reads, and handwriting
+        // — however neat — comes back as nothing. Saying that plainly, with the
+        // two ways that do work, is more use than blaming the light.
+        if (!text) return { ok: false, code: "ASSISTANT_PHOTO_UNREADABLE", detail: "I could not read any names or marks from that photo. The reader only reads printed sheets, so a handwritten sheet comes back blank however clear it looks. Type the marks in the chat, or send the sheet as Excel or CSV, and I will record them.", name, stored };
         // A name the roster clearly knows is put right; a line it cannot place
         // is marked so the model asks instead of guessing.
         if (roster.length) text = text.split("\n").map((line) => fixNames(line, roster)).join("\n");

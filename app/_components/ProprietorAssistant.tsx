@@ -1215,7 +1215,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (response.status === 401 || response.status === 403) return { ok: false, detail: "Your sign-in expired. Reload the page and sign in again." };
     const answer = value?.items?.[0];
     if (!response.ok || !value?.ok || !answer) return { ok: false, detail: value?.detail || "That file could not be read." };
-    if (answer.ok === false) return { ok: false, detail: answer.detail || "That photo was too blurred or too dim to read. Take it again in good light." };
+    if (answer.ok === false) return { ok: false, detail: answer.detail || "I could not read any names or marks from that photo. A handwritten sheet cannot be read; type the marks or send the sheet as Excel or CSV." };
     return { ...answer, ok: true };
   }
 
