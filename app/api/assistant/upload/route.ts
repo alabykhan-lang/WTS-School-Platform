@@ -291,24 +291,28 @@ async function readPhoto(buffer: Buffer) {
   });
   try {
     const upright = await sharp(buffer, { failOn: "none" }).rotate().toBuffer().catch(() => buffer);
-    // A picture saved sideways is turned here; which way up wins only the
-    // reader can say, so both ways round are offered to it.
-    const pages = (await isSideways(upright).catch(() => false))
-      ? await Promise.all([
-          sharp(upright).rotate(90, { background: "#ffffff" }).toBuffer(),
-          sharp(upright).rotate(270, { background: "#ffffff" }).toBuffer(),
-        ]).catch(() => [upright])
-      : [upright];
-    let best: { words: OcrWord[]; score: number } = { words: [], score: 0 };
-    for (const page of pages) {
-      const angle = await skewOf(page).catch(() => 0);
-      const read = await bestRead(worker, page, angle);
-      if (read.score > best.score) best = read;
+    // The page as saved is read first. A clear read ends it: guessing sideways
+    // from the pixels alone gets a plain landscape sheet wrong, and a sheet
+    // read on its side is a page of bars.
+    const angle = await skewOf(upright).catch(() => 0);
+    let best: { words: OcrWord[]; score: number } = await bestRead(worker, upright, angle);
+    // Only a weak upright read is worth re-reading turned, whichever way it is
+    // or however it was saved; both turns are offered and the best one wins.
+    if (best.score < 70) {
+      const turned = await Promise.all([
+        sharp(upright).rotate(90, { background: "#ffffff" }).toBuffer(),
+        sharp(upright).rotate(270, { background: "#ffffff" }).toBuffer(),
+      ]).catch(() => []);
+      for (const page of turned) {
+        const turnAngle = await skewOf(page).catch(() => 0);
+        const read = await bestRead(worker, page, turnAngle);
+        if (read.score > best.score) best = read;
+      }
     }
     // Upside down still returns words, so a weak page gets one more read the
     // other way up before it is called unreadable.
     if (best.score < 62) {
-      const flipped = await sharp(pages[0]).rotate(180, { background: "#ffffff" }).toBuffer().catch(() => null);
+      const flipped = await sharp(upright).rotate(180, { background: "#ffffff" }).toBuffer().catch(() => null);
       if (flipped) {
         const other = await bestRead(worker, flipped, 0);
         if (other.score > best.score) best = other;
