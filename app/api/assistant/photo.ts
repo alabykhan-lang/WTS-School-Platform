@@ -305,6 +305,13 @@ export async function readPhoto(buffer: Buffer) {
     if (await isSideways(page).catch(() => false)) {
       page = await sharp(page).rotate(90, { background: "#ffffff" }).toBuffer();
     }
+    // A photo taken in a dim room is evenly dark, and normalising alone leaves
+    // the ink too faint to hold. A dark page is lifted hard first; a page in
+    // good light is left exactly as the phone saved it.
+    const brightness = await sharp(page).greyscale().stats()
+      .then((stats) => stats.channels[0]?.mean ?? 255)
+      .catch(() => 255);
+    if (brightness < 60) page = await sharp(page).linear(1.8, -60).toBuffer();
     const angle = await skewOf(page).catch(() => 0);
     let best: { words: OcrWord[]; score: number } = await bestRead(worker, page, angle, deadline);
     // Nothing readable yet: one turn each way is still cheap, and catches a

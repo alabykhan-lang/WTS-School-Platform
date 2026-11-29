@@ -215,8 +215,13 @@ assert.match(upload, /const MAX_BYTES = 4 \* 1024 \* 1024/);
 assert.match(ui, /The connection dropped while the picture was sending/);
 assert.match(ui, /response\.status === 413/);
 assert.match(ui, /AbortSignal\.timeout\(110000\)/);
-// A picture is made small on the phone before it is sent, under the host limit.
-assert.match(ui, /blob\.size <= 3_400_000/);
+// A picture is made small on the phone before it is sent, under the host limit,
+// and a body the host still refuses is retried once as a much smaller copy.
+assert.match(ui, /blob\.size <= limit/);
+assert.match(ui, /shrink\(file, forcePhoto, 1_200_000\)/);
+assert.match(ui, /body\.set\("files", smaller/);
+// A photo taken in a dim room is lifted before the read, so its ink holds.
+assert.match(photo, /if \(brightness < 60\) page = await sharp\(page\)\.linear\(1\.8, -60\)/);
 // Six photos at once is what timed the function out, so three go at a time.
 assert.match(ui, /Math\.min\(3, files\.length\) \}, readWorker/);
 assert.match(ui, /Take photo/);
@@ -256,7 +261,7 @@ assert.match(ui, /body\.append\("files", prepared, prepared\.name \|\| file\.nam
 assert.match(ui, /prepared = await shrink/);
 assert.match(ui, /createImageBitmap/);
 assert.match(ui, /bad = read\.filter\(\(file\) => file\.failed\)\.length/);
-assert.match(ui, /for \(const quality of \[0\.85, 0\.72, 0\.6, 0\.5\]\)/);
+assert.match(ui, /: \[0\.85, 0\.72, 0\.6, 0\.5\]\)/);
 // The send button only waits for a send already running, never for a read.
 assert.match(ui, /disabled=\{busy \|\| reading \|\| \(!draft\.trim\(\) && !pending\.length\)\}/);
 // Back walks the in-app history before it leaves the app.

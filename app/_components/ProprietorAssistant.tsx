@@ -1199,7 +1199,18 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         return { ok: false, detail: "The connection dropped while the picture was sending. Try again." };
       }
     }
-    const { response, value } = attempt;
+    const { response: firstResponse, value: firstValue } = attempt;
+    let response = firstResponse;
+    let value = firstValue;
+    // A body the host still refuses is sent once more, much smaller: the first
+    // shrink can have been skipped when the phone could not decode the photo.
+    if (response.status === 413) {
+      const smaller = await shrink(file, forcePhoto, 1_200_000).catch(() => null);
+      if (smaller && smaller.size < prepared.size) {
+        body.set("files", smaller, smaller.name || file.name);
+        try { ({ response, value } = await send()); } catch { /* the first answer stands */ }
+      }
+    }
     if (response.status === 413) return { ok: false, detail: "That picture is too large to send. Take it again." };
     if (response.status === 401 || response.status === 403) return { ok: false, detail: "Your sign-in expired. Reload the page and sign in again." };
     const answer = value?.items?.[0];
@@ -1326,7 +1337,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
    * body over 4.5 MB before the app runs at all, so the picture is made small
    * here — at most 3.4 MB — and never leaves the phone bigger than that.
    */
-  async function shrink(file: File, forcePhoto = false): Promise<File> {
+  async function shrink(file: File, forcePhoto = false, limit = 3_400_000): Promise<File> {
     if (!forcePhoto && !/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|heic|heif|bmp)$/i.test(file.name)) return file;
     const named = /\.[a-z0-9]+$/i.test(file.name) ? file : new File([file], `${file.name || "photo"}.jpg`, { type: "image/jpeg" });
     let source: ImageBitmap | HTMLImageElement | null = null;
@@ -1342,16 +1353,17 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       let smallest: Blob | null = null;
       // Three sizes, then smaller and softer while the picture is still too
       // heavy for the host. 2200px is the sharpest read a sheet of names needs.
-      for (const size of [2200, 1800, 1400, 1200]) {
+      const sizes = limit < 3_400_000 ? [1600, 1400, 1200, 1000] : [2200, 1800, 1400, 1200];
+      for (const size of sizes) {
         const scale = Math.min(1, size / Math.max(width, height));
         canvas.width = Math.max(1, Math.round(width * scale));
         canvas.height = Math.max(1, Math.round(height * scale));
         context.drawImage(source, 0, 0, canvas.width, canvas.height);
-        for (const quality of [0.85, 0.72, 0.6, 0.5]) {
+        for (const quality of limit < 3_400_000 ? [0.7, 0.55, 0.4] : [0.85, 0.72, 0.6, 0.5]) {
           const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
           if (!blob) continue;
           if (!smallest || blob.size < smallest.size) smallest = blob;
-          if (blob.size <= 3_400_000) return new File([blob], name, { type: "image/jpeg" });
+          if (blob.size <= limit) return new File([blob], name, { type: "image/jpeg" });
         }
       }
       // Still heavy at the smallest size: send the smallest try rather than the
