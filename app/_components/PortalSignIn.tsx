@@ -42,13 +42,16 @@ async function workspaceSessionRequest<T>(action: string, body: Record<string, u
 }
 
 function safeWorkspaceReturnTo(value: string | null) {
-  if (!value) return "/workspace";
+  // The assistant is the landing place: the app, the phone shortcut and the
+  // sign-in link all end there. An SSO hand-off keeps its own target.
+  if (!value) return "/assistant";
   try {
     const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin || (parsed.pathname !== "/api/sso/authorize" && parsed.pathname !== "/assistant")) return "/workspace";
+    if (parsed.origin !== window.location.origin) return "/assistant";
+    if (parsed.pathname !== "/api/sso/authorize" && parsed.pathname !== "/assistant" && parsed.pathname !== "/workspace") return "/assistant";
     return `${parsed.pathname}${parsed.search}`;
   } catch {
-    return "/workspace";
+    return "/assistant";
   }
 }
 
@@ -64,7 +67,7 @@ export function PortalSignIn() {
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"error" | "success" | "info">("error");
   const [busy, setBusy] = useState(false);
-  const [returnTo, setReturnTo] = useState("/workspace");
+  const [returnTo, setReturnTo] = useState("/assistant");
   const [checkingExisting, setCheckingExisting] = useState(true);
 
   useEffect(() => {

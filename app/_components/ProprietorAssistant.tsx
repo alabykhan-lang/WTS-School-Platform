@@ -1073,12 +1073,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       }
     }));
     setAttaching(false);
-    if (!draft.trim()) {
-      const kind = items[0]?.kind;
-      setDraft(items.length > 1
-        ? `Record these marks from the ${items.length} photos.`
-        : kind === "photo" ? `Record these marks from the photo.` : kind === "sheet" ? `Record these marks from the sheet.` : `Read this file.`);
-    }
+    // The read text stays on the chip, but the composer is left empty: the
+    // proprietor decides what to ask for, not the upload.
   }
 
   function removePending(id: string) {
@@ -1694,7 +1690,6 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           onChange={(event) => setDraft(event.target.value)}
           onInput={(event) => { const el = event.currentTarget; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; }}
           onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }}/>
-        <button className="assistantSend" type="submit" disabled={busy || pending.some((item) => item.uploading) || (!draft.trim() && !pending.length)} aria-label="Send">↑</button>
         <div className="assistantComposerFoot">
           <div className="assistantAttachWrap">
             <button type="button" className={`assistantAttach${attaching ? " busy" : ""}`} onClick={() => setAttachMenu((open) => !open)} disabled={busy} aria-label="Attach" aria-haspopup="menu" aria-expanded={attachMenu}>
@@ -1708,6 +1703,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
             </div>}
           </div>
           <button type="button" className="assistantUsageLink" onClick={() => { setAttachMenu(false); setTab("usage"); }} title="Usage">{`${settings.usagePercent.toFixed(0)}% left`}</button>
+          <button className="assistantSend" type="submit" disabled={busy || pending.some((item) => item.uploading) || (!draft.trim() && !pending.length)} aria-label="Send">↑</button>
         </div>
       </form>
     </>}

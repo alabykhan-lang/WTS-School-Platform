@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import path from "node:path";
 import * as XLSX from "xlsx";
-import { createWorker } from "tesseract.js";
+import { createWorker, PSM } from "tesseract.js";
 import { workspaceSessionFromRequest } from "../../workspace-session/_lib";
 
 export const runtime = "nodejs";
@@ -64,6 +64,61 @@ function isSheet(name: string, type: string) {
 }
 
 /** A photo of a sheet still has to become rows, so read the words off it. */
+type OcrWord = { text: string; confidence: number; x0: number; x1: number; y0: number; y1: number };
+
+/** Rows are built from vertical position, not from what the reader guessed. */
+function wordsIntoRows(words: OcrWord[]) {
+  const rows: OcrWord[][] = [];
+  for (const word of [...words].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1) || a.x0 - b.x0)) {
+    const middle = (word.y0 + word.y1) / 2;
+    const height = Math.max(word.y1 - word.y0, 1);
+    const row = rows.find((candidate) => {
+      const top = Math.min(...candidate.map((item) => item.y0));
+      const bottom = Math.max(...candidate.map((item) => item.y1));
+      return middle >= top - height * 0.4 && middle <= bottom + height * 0.4;
+    });
+    if (row) row.push(word);
+    else rows.push([word]);
+  }
+  return rows.map((row) => row.sort((a, b) => a.x0 - b.x0));
+}
+
+/**
+ * Columns come from the whole page, not from one line, so a narrow gap inside
+ * a surname stays part of the name while a score keeps its own column — the
+ * name and its marks stay on one row, which is what the marks reader needs.
+ */
+function pageColumns(words: OcrWord[]) {
+  const heights = words.map((word) => Math.max(word.y1 - word.y0, 1)).sort((a, b) => a - b);
+  const typical = heights[Math.floor(heights.length / 2)] || 16;
+  const edges: number[] = [];
+  for (const row of wordsIntoRows(words)) {
+    for (let index = 1; index < row.length; index += 1) {
+      const gap = row[index].x0 - row[index - 1].x1;
+      if (gap > Math.max(18, typical * 1.6)) edges.push((row[index].x0 + row[index - 1].x1) / 2);
+    }
+  }
+  // Two lines rarely break at the very same pixel, so near edges are one edge.
+  const merged: number[] = [];
+  for (const edge of edges.sort((a, b) => a - b)) {
+    if (!merged.length || edge - merged[merged.length - 1] > Math.max(24, typical * 2)) merged.push(edge);
+  }
+  return merged;
+}
+
+/** One row of words becomes cells; empty cells keep the columns lined up. */
+function rowCells(row: OcrWord[], edges: number[]) {
+  const cells: string[] = edges.map(() => "");
+  for (const word of row) {
+    let column = 0;
+    while (column < edges.length && (word.x0 + word.x1) / 2 > edges[column]) column += 1;
+    const text = word.text.trim();
+    if (text) cells[column] = cells[column] ? `${cells[column]} ${text}` : text;
+  }
+  while (cells.length && !cells[cells.length - 1]) cells.pop();
+  return cells.join(" | ");
+}
+
 async function readPhoto(buffer: Buffer) {
   const worker = await createWorker("eng", 1, {
     // The language data ships with the app, so no download is needed at run time.
@@ -71,38 +126,50 @@ async function readPhoto(buffer: Buffer) {
     cachePath: "/tmp",
     logger: () => {},
   });
-  type Word = { text?: string; bbox?: { x0?: number; x1?: number } };
-  type Line = { words?: Word[] };
+  type Line = { words?: { text?: string; confidence?: number; bbox?: { x0?: number; x1?: number; y0?: number; y1?: number } }[] };
   type Block = { paragraphs?: { lines?: Line[] }[] };
   try {
+    // A photographed sheet is one block of rows, not a page of prose, and the
+    // spaces between the words are kept so the columns survive at all.
+    await worker.setParameters({
+      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+      preserve_interword_spaces: "1",
+    });
     const { data } = await worker.recognize(buffer, {}, { blocks: true });
     const blocks = (data as { blocks?: Block[] }).blocks || [];
-    const lines: string[] = [];
+    const words: OcrWord[] = [];
     for (const block of blocks) {
       for (const paragraph of block.paragraphs || []) {
         for (const line of paragraph.lines || []) {
-          // A wide gap between words is a column break, so a photographed
-          // sheet keeps its layout for the model instead of one run of words.
-          let previousEnd = -Infinity;
-          const cells: string[] = [];
-          for (const word of (line.words || []).sort((a, b) => (a.bbox?.x0 || 0) - (b.bbox?.x0 || 0))) {
+          for (const word of line.words || []) {
             const text = String(word.text || "").trim();
-            if (!text) continue;
-            const start = word.bbox?.x0 ?? 0;
-            if (cells.length && start - previousEnd > 28) cells.push(" | ");
-            cells.push(text);
-            previousEnd = word.bbox?.x1 ?? start;
+            const box = word.bbox;
+            if (!text || !box) continue;
+            // A stray smear is not a name or a mark.
+            if (Number(word.confidence || 0) < 30) continue;
+            words.push({
+              text,
+              confidence: Number(word.confidence || 0),
+              x0: Number(box.x0 || 0),
+              x1: Number(box.x1 || 0),
+              y0: Number(box.y0 || 0),
+              y1: Number(box.y1 || 0),
+            });
           }
-          const joined = cells.join(" ").replace(/ \| /g, " | ").replace(/\s+/g, " ").trim();
-          if (joined) lines.push(joined);
         }
       }
     }
+
+    const rows = wordsIntoRows(words);
+    const edges = pageColumns(words);
+    const lines = rows.map((row) => rowCells(row, edges)).filter((line) => line.replace(/[^A-Za-z0-9]/g, ""));
+    if (lines.length) return lines.join("\n").slice(0, MAX_TEXT);
+
     const fallback = String(data.text || "")
       .split(/\r?\n/)
       .map((line) => line.replace(/\s+/g, " ").trim())
       .filter(Boolean);
-    return (lines.length ? lines : fallback).join("\n").slice(0, MAX_TEXT);
+    return fallback.join("\n").slice(0, MAX_TEXT);
   } finally {
     await worker.terminate().catch(() => {});
   }

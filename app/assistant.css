@@ -116,9 +116,9 @@
 
 /* Composer */
 .assistantComposer { position: relative; flex: none; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); background: #fff; border: 1px solid #e0e2df; border-radius: 18px; padding: 10px 12px 6px; box-shadow: 0 6px 20px #10243b0d; }
-.assistantComposer textarea { display: block; width: 100%; min-height: 84px; max-height: 220px; padding: 8px 52px 6px 4px; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; color: var(--wts-ink); }
+.assistantComposer textarea { display: block; width: 100%; min-height: 84px; max-height: 220px; padding: 8px 4px 6px; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; color: var(--wts-ink); }
 .assistantComposer textarea::placeholder { color: #96a1a6; }
-.assistantSend { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border: 0; border-radius: 13px; background: var(--wts-green); color: #fff; font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.assistantSend { flex: none; width: 40px; height: 40px; border: 0; border-radius: 13px; background: var(--wts-green); color: #fff; font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer; display: grid; place-items: center; }
 .assistantSend:disabled { background: #d3d8d6; cursor: not-allowed; }
 .assistantAttachWrap { position: relative; }
 .assistantAttach { width: 34px; height: 34px; border: 0; border-radius: 10px; background: #f1f3f2; color: #55636b; display: grid; place-items: center; cursor: pointer; }
@@ -141,7 +141,8 @@
 .assistantSheetChip svg { width: 14px; height: 14px; flex: none; }
 
 .assistantBubble .assistantSheetChip { margin-bottom: 6px; background: #ffffff26; color: inherit; }
-.assistantComposerFoot { display: flex; align-items: center; gap: 8px; padding: 4px 0 0; }
+.assistantComposerFoot { display: flex; align-items: center; gap: 8px; padding: 4px 0 0; min-width: 0; }
+.assistantComposerFoot .assistantSend { margin-left: auto; }
 .assistantAttachMenu { position: absolute; bottom: 40px; left: 0; z-index: 6; min-width: 190px; padding: 5px; border: 1px solid #e0e4e1; border-radius: 14px; background: #fff; box-shadow: 0 12px 30px #10243b26; display: grid; gap: 2px; }
 .assistantAttachMenu button { text-align: left; border: 0; background: none; border-radius: 9px; padding: 10px 11px; font: inherit; font-size: 14px; color: var(--wts-ink); cursor: pointer; }
 .assistantAttachMenu button:hover { background: #f1f5f2; color: var(--wts-green); }
@@ -153,7 +154,7 @@
 .assistantPill.test.on { background: #e7f0fa; color: #1e5f97; }
 
 
-.assistantUsageLink { border: 0; background: none; padding: 0 2px; font: inherit; font-size: 11px; color: #8b989e; cursor: pointer; }
+.assistantUsageLink { border: 0; background: none; padding: 0 2px; font: inherit; font-size: 11px; color: #8b989e; cursor: pointer; flex: 1 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .assistantUsageLink:hover { color: var(--wts-green); text-decoration: underline; }
 .assistantPaneBar { display: flex; align-items: center; gap: 8px; }
 .assistantPaneBar .assistantGhost { flex: none; }
@@ -267,6 +268,8 @@
   .assistantPair { grid-template-columns: 1fr; gap: 0; }
   .assistantDocActions, .assistantConfirm, .assistantAnswerActions { margin-left: 54px; }
   .assistantComposerFoot small { max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .assistantComposer { margin: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+  .assistantAttachMenu { max-width: calc(100vw - 34px); }
 }
 
 /* Print */

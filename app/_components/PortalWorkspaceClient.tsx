@@ -293,13 +293,14 @@ async function readWorkspace<T>() {
 }
 
 function safeWorkspaceReturnTo(value: string | null) {
-  if (!value) return "/workspace";
+  if (!value) return "/assistant";
   try {
     const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin || parsed.pathname !== "/api/sso/authorize") return "/workspace";
+    if (parsed.origin !== window.location.origin) return "/assistant";
+    if (parsed.pathname !== "/api/sso/authorize" && parsed.pathname !== "/assistant" && parsed.pathname !== "/workspace") return "/assistant";
     return `${parsed.pathname}${parsed.search}`;
   } catch {
-    return "/workspace";
+    return "/assistant";
   }
 }
 
@@ -315,7 +316,7 @@ export function PortalSignIn() {
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"error" | "success" | "info">("error");
   const [busy, setBusy] = useState(false);
-  const [returnTo, setReturnTo] = useState("/workspace");
+  const [returnTo, setReturnTo] = useState("/assistant");
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);

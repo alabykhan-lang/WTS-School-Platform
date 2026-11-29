@@ -9,7 +9,7 @@ type MessageTone = "error" | "success" | "info";
 function friendlyMessage(code: string) {
   const messages: Record<string, string> = {
     SHARED_TEACHER_CODE_REQUIRED: "Enter your staff email and the shared WTS teacher code.",
-    SHARED_TEACHER_CODE_INVALID: "That email and teacher code did not match an active teacher record.",
+    SHARED_TEACHER_CODE_INVALID: "That login and school key did not match an active teacher record.",
     PASSWORD_CONFIRMATION_REQUIRED: "Enter the new password twice, matching.",
     PASSWORD_REQUIREMENTS_NOT_MET: "Use at least 10 characters with uppercase, lowercase and a number.",
     RECOVERY_SERVICE_UNAVAILABLE: "The password service is unavailable. Please try again shortly.",
@@ -101,8 +101,8 @@ export default function AccountRecoveryPage() {
           {!tokenFlow ? <label>Staff email
             <input autoComplete="email" type="email" required maxLength={254} value={login} onChange={(event) => setLogin(event.target.value)} placeholder="name@waytosuccessschools.com" />
           </label> : null}
-          {!tokenFlow ? <label>Shared WTS teacher code
-            <input autoComplete="off" spellCheck={false} type="text" required maxLength={64} value={code} onChange={(event) => setCode(event.target.value)} placeholder="WTS…" />
+          {!tokenFlow ? <label>School key
+            <input autoComplete="off" spellCheck={false} type="text" required maxLength={64} value={code} onChange={(event) => setCode(event.target.value)} placeholder="The shared key" />
           </label> : null}
           <label>New password
             <span className="portalPasswordControl">
@@ -115,7 +115,7 @@ export default function AccountRecoveryPage() {
               <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={10} maxLength={512} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
             </span>
           </label>
-          <p className="portalFormHelp">Use at least 10 characters with uppercase, lowercase and a number. Registry management holds the teacher code.</p>
+          <p className="portalFormHelp">Use at least 10 characters with uppercase, lowercase and a number. Registry management holds the school key.</p>
           <button className="primaryButton" disabled={busy} type="submit">{busy ? "Saving password…" : "Reset Password"}</button>
         </form> : null}
 

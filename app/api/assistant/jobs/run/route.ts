@@ -153,6 +153,9 @@ async function notifyJob(request: NextRequest, current: { context: Record<string
     p_body: firstLine.slice(0, 180) || (ok ? "Open the chat for the answer." : "Open the chat for the reason."),
     p_url: threadId ? `/assistant?chat=${encodeURIComponent(threadId)}&job=${encodeURIComponent(jobId)}` : "/assistant",
     p_meta: { job_id: jobId, ok },
+    // Work asked for in the chat answers in the chat, so it reaches the bell
+    // only; the phone buzzes for work done outside the chat.
+    p_push: false,
   });
   // Push it now. The minute cron would otherwise hold a finished-task notice.
   await fetch(new URL("/api/assistant/notifications/dispatch", request.url).href, {

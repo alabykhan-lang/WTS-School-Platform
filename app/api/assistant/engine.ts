@@ -766,6 +766,7 @@ INVESTIGATION
 - When something looks wrong, read the data first, explain the cause in plain words, then propose the smallest fix.
 - A subject is identified by its stored index, never by its position in a list. A hidden subject keeps its index and its marks.
 - If a figure looks impossible, check the denominator and the term before reporting it as a finding.
+- A marks list read from a photo or a sheet arrives as one learner per line, as "surname first name | score | score" in the sheet's own column order, and the photo keeps each learner's marks on that learner's line. Match a learner only on surname AND first name together, in the order the line has them. A score belongs to the line it sits on and to the subject of its own column, so never shift a score to the line above or below. Never match on a surname alone or a first name alone, and when two learners share a surname, name both with their class and ask which one instead of guessing. If a photo line is too faint to read a name or a mark, say which line it is and ask for a clearer picture of that part; do not enter that line.
 
 LEARNER WORDS
 - Crèche, Nursery, KG and Primary classes: say "pupil" and "pupils".
