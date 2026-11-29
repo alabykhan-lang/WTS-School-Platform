@@ -26,6 +26,9 @@
     }
   ],
   "functions": {
+    "app/api/assistant/upload/route.ts": {
+      "maxDuration": 120
+    },
     "app/api/assistant/route.ts": {
       "maxDuration": 120
     },

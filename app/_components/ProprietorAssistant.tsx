@@ -1098,19 +1098,29 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     let readFiles: Attachment[] = [];
     if (files.length) {
       setReading(true); setAttaching(true);
-      const read = await Promise.all(files.map(async (item, index) => {
-        const chosen = queue[index];
-        if (!chosen) return { ...item, uploading: false, failed: true };
-        try {
-          const answer = await readOne(chosen.file, chosen.forcePhoto);
-          // An unreadable picture still rides on the message, marked "unread",
-          // so the model can say so instead of the file vanishing.
-          if (!answer.ok) return { ...item, uploading: false, failed: true };
-          return { ...item, uploading: false, failed: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) };
-        } catch {
-          return { ...item, uploading: false, failed: true };
+      // Three pictures at a time: six sent at once over mobile data is what
+      // made the phone's connection and the server give out together.
+      const read: Attachment[] = new Array(files.length);
+      let nextFile = 0;
+      const readWorker = async () => {
+        while (nextFile < files.length) {
+          const index = nextFile++;
+          const item = files[index];
+          const chosen = queue[index];
+          if (!chosen) { read[index] = { ...item, uploading: false, failed: true }; continue; }
+          try {
+            const answer = await readOne(chosen.file, chosen.forcePhoto);
+            // An unreadable picture still rides on the message, marked "unread",
+            // so the model can say so instead of the file vanishing.
+            read[index] = !answer.ok
+              ? { ...item, uploading: false, failed: true }
+              : { ...item, uploading: false, failed: false, name: answer.name || item.name, kind: answer.kind || item.kind, text: String(answer.text || ""), rows: Number(answer.rows || 0) };
+          } catch {
+            read[index] = { ...item, uploading: false, failed: true };
+          }
         }
-      }));
+      };
+      await Promise.all(Array.from({ length: Math.min(3, files.length) }, readWorker));
       readFiles = read;
       bad = read.filter((file) => file.failed).length;
       updated = updated.map((entry) => entry === message ? { ...message, files: read } : entry);
@@ -1172,8 +1182,18 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     const prepared = await shrink(file, forcePhoto);
     const body = new FormData();
     body.append("files", prepared, prepared.name || file.name);
-    const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
-    const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
+    const post = async () => {
+      const response = await fetch("/api/assistant/upload", { method: "POST", credentials: "same-origin", body });
+      const value = await response.json().catch(() => null) as { ok?: boolean; items?: { ok?: boolean; code?: string; detail?: string; name?: string; kind?: Attachment["kind"]; text?: string; rows?: number }[]; detail?: string } | null;
+      return { response, value };
+    };
+    let { response, value } = await post().catch((error) => {
+      if (error instanceof TypeError) return null as never;
+      throw error;
+    });
+    // A dropped connection is not a bad photo: send the one picture once more
+    // before the chip is marked unread.
+    if (!response) ({ response, value } = await post());
     const answer = value?.items?.[0];
     if (!response.ok || !value?.ok || !answer) throw new Error(value?.detail || "That file could not be read.");
     return answer;
@@ -1488,9 +1508,16 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       throw new Error(`${host} did not answer in time, so the request was stopped. Try again.`);
     } catch (error) {
       settled = true;
-      const failed = error instanceof Error && error.message && !error.message.startsWith("ASSISTANT_")
+      // "Failed to fetch" is a dropped connection, not an answer; say it in
+      // words a proprietor can act on.
+      const dropped = error instanceof TypeError
+        ? "The connection dropped before the answer came back. Send it again."
+        : error instanceof DOMException && error.name === "TimeoutError"
+          ? "The answer took too long and was stopped. Send it again."
+          : "";
+      const failed = dropped || (error instanceof Error && error.message && !error.message.startsWith("ASSISTANT_")
         ? error.message
-        : `${messageFor("ASSISTANT_REQUEST_FAILED", "The request failed.")} The server was ${host}.`;
+        : `${messageFor("ASSISTANT_REQUEST_FAILED", "The request failed.")} The server was ${host}.`);
       setNotice(bannerText(config?.is_owner === true));
       updateThread(threadId, [...messages, { role: "assistant", content: failed, failed: true }]);
     } finally {

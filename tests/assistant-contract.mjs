@@ -194,9 +194,20 @@ assert.match(ui, /approval\.optional/);
 
 // A recording sheet can be attached, so the claim in the chat is real.
 const upload = await readFile(new URL("../app/api/assistant/upload/route.ts", import.meta.url), "utf8");
+const photo = await readFile(new URL("../app/api/assistant/photo.ts", import.meta.url), "utf8");
 assert.match(upload, /formData\(\)/);
 assert.match(upload, /XLSX\.read/);
-assert.match(upload, /createWorker/);
+assert.match(photo, /createWorker/);
+// A photo with words on it is read, however low the confidence: handwriting is
+// not print confidence, and the old fixed score cut-off threw real pages away.
+assert.doesNotMatch(photo, /best\.score < 58/);
+assert.match(photo, /if \(best\.words\.length < 3 \|\| letters < 2\) return ""/);
+assert.match(photo, /const deadline = Date\.now\(\) \+ 45000/);
+// The picture is sent again once if the connection drops, and failures say why.
+assert.match(ui, /if \(!response\) \(\{ response, value \} = await post\(\)\)/);
+assert.match(ui, /The connection dropped before the answer came back/);
+// Six photos at once is what timed the function out, so three go at a time.
+assert.match(ui, /Math\.min\(3, files\.length\) \}, readWorker/);
 assert.match(ui, /Take photo/);
 assert.match(ui, /Upload from gallery/);
 assert.match(ui, /Upload files/);
