@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { PortalIntro } from "./PortalIntro";
+import { safeWorkspaceReturnTo } from "../../data/workspace-return";
 
 type LoginResponse = {
   ok: boolean;
@@ -41,20 +42,6 @@ async function workspaceSessionRequest<T>(action: string, body: Record<string, u
   return payload as T;
 }
 
-function safeWorkspaceReturnTo(value: string | null) {
-  // The assistant is the landing place: the app, the phone shortcut and the
-  // sign-in link all end there. An SSO hand-off keeps its own target.
-  if (!value) return "/assistant";
-  try {
-    const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin) return "/assistant";
-    if (parsed.pathname !== "/api/sso/authorize" && parsed.pathname !== "/assistant" && parsed.pathname !== "/workspace") return "/assistant";
-    return `${parsed.pathname}${parsed.search}`;
-  } catch {
-    return "/assistant";
-  }
-}
-
 export function PortalSignIn() {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -69,12 +56,12 @@ export function PortalSignIn() {
   /** An unactivated account is sent straight to the password route. */
   const [needsRecovery, setNeedsRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [returnTo, setReturnTo] = useState("/assistant");
+  const [returnTo, setReturnTo] = useState("/workspace");
   const [checkingExisting, setCheckingExisting] = useState(true);
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    const target = safeWorkspaceReturnTo(query.get("return_to"));
+    const target = safeWorkspaceReturnTo(query.get("return_to"), window.location.origin);
     setReturnTo(target);
 
     let active = true;
@@ -175,12 +162,18 @@ export function PortalSignIn() {
     }
   }
 
+  const assistantEntry = returnTo === "/assistant" || returnTo.startsWith("/assistant?");
+  const entryLabel = assistantEntry ? "Chat Assistant" : "Staff Portal";
+  const helpQuery = new URLSearchParams({ return_to: returnTo });
+  const recoveryQuery = new URLSearchParams(helpQuery);
+  if (login.trim()) recoveryQuery.set("login", login.trim());
+
   return (
     <main id="main-content" className="portalSignInPage portalEntryPage">
       <PortalIntro />
       <section className="portalSignInCard portalEntryCard" aria-labelledby="portal-sign-in-title">
-        <div className="portalEntryBrand"><img src="/images/logo.webp" alt="Way to Success Standard Schools logo" /><span><strong>Way to Success Standard Schools</strong><small>Staff Portal</small></span></div>
-        <p className="eyebrow">STAFF PORTAL</p>
+        <div className="portalEntryBrand"><img src="/images/logo.webp" alt="Way to Success Standard Schools logo" /><span><strong>Way to Success Standard Schools</strong><small>{entryLabel}</small></span></div>
+        <p className="eyebrow">{entryLabel.toUpperCase()}</p>
         <h1 id="portal-sign-in-title">Welcome back.</h1>
         {checkingExisting ? (
           <div style={{ textAlign: "center", padding: "2.5rem 1rem" }}>
@@ -197,7 +190,7 @@ export function PortalSignIn() {
               <button className="portalPasswordToggle" type="button" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide password" : "Show password"}</button>
             </span>
           </label>
-          <button className="primaryButton" disabled={busy} type="submit">{busy ? "Checking access…" : "Open Staff Portal"}</button>
+          <button className="primaryButton" disabled={busy} type="submit">{busy ? "Checking access…" : `Open ${entryLabel}`}</button>
         </form>
         ) : (
         <form className="portalAuthForm" onSubmit={submitPasswordChange}>
@@ -216,11 +209,11 @@ export function PortalSignIn() {
           <button className="primaryButton" disabled={busy} type="submit">{busy ? "Updating password…" : "Create new password"}</button>
         </form>
         )}
-        <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + messageTone} role="status" aria-live="polite">{message}{needsRecovery ? <> <Link className="portalAuthRecovery" href={`/portal/account-recovery${login.trim() ? `?login=${encodeURIComponent(login.trim())}` : ""}`}>Forgot Password</Link></> : null}</p>
+        <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + messageTone} role="status" aria-live="polite">{message}{needsRecovery ? <> <Link className="portalAuthRecovery" href={`/portal/account-recovery?${recoveryQuery}`}>Forgot Password</Link></> : null}</p>
         <div className="portalEntryActions" aria-label="Account help">
-          <Link href="/portal/account-recovery?mode=reset">Forgot Password</Link>
+          <Link href={`/portal/account-recovery?mode=reset&${helpQuery}`}>Forgot Password</Link>
           
-          <Link href="/portal/register">New Staff Registration</Link>
+          <Link href={`/portal/register?${helpQuery}`}>New Staff Registration</Link>
           
         </div>
         <ul className="portalAuthNotes">

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const APK = "/downloads/WTS-Proprietor-Assistant-v1.3.6.apk";
+const APK = "/downloads/WTS-Proprietor-Assistant-v1.3.7.apk";
 
 const page = { maxWidth: 620, margin: "0 auto", padding: "28px 20px 64px", lineHeight: 1.6 } as const;
 const warn = { border: "2px solid #b3261e", background: "#fdf0ef", color: "#7d1d18", borderRadius: 12, padding: "14px 16px", margin: "0 0 20px" } as const;
@@ -28,7 +28,7 @@ export default function AssistantAppPage() {
     <p style={{ letterSpacing: ".14em", fontSize: 12, fontWeight: 700, color: "#0f7c5c", margin: 0 }}>WAY TO SUCCESS</p>
     <h1 style={{ fontSize: 30, lineHeight: 1.2, color: "#071d3b", margin: "8px 0 12px" }}>Proprietor Assistant app</h1>
     <p style={{ margin: "0 0 20px", color: "#33415c" }}>
-      Version 1.3.6. Install the assistant on the phone. This build fixes the Android back button, so it steps back through the app and only closes the app at the first screen.
+      Version 1.3.7. This app opens Chat Assistant only. If sign-in is required, it returns directly to chat afterwards, not the Staff Portal dashboard.
     </p>
 
     <div style={warn}>
@@ -38,7 +38,7 @@ export default function AssistantAppPage() {
         If you tap the old icon afterwards, it closes straight away.
       </p>
       <p style={{ margin: "8px 0 0" }}>
-        <strong>Already on 1.3.5?</strong> The new file is signed with the same key, so it installs straight over it — no removal needed.
+        <strong>Already on 1.3.4, 1.3.5 or 1.3.6?</strong> The new file is signed with the same key, so it installs straight over it — no removal needed.
       </p>
     </div>
 
@@ -47,13 +47,13 @@ export default function AssistantAppPage() {
 
     <label className="gate-label" htmlFor="removed">
       <input id="removed" type="checkbox" />
-      <span>I have removed the old assistant app</span>
+      <span>I have removed an old test-signed build, or already use version 1.3.4 or later</span>
     </label>
     <p className="waiting">Tick the box to show the download.</p>
 
     <div className="gate">
       <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>Step 2 — install the new app</h2>
-      <a href={APK} download style={button}>Download version 1.3.6 (Android)</a>
+      <a href={APK} download style={button}>Download version 1.3.7 (Android)</a>
       <p style={step}>Open the downloaded file. When Android asks, allow installs from this source.</p>
       <p style={step}>
         <strong>If the phone is a Samsung and the install is blocked</strong>, it is one of the two below:
@@ -68,7 +68,7 @@ export default function AssistantAppPage() {
       </ol>
 
       <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>Step 3 — open and sign in</h2>
-      <p style={step}>Open <strong>WTS Proprietor Assistant</strong> from the home screen. It starts on the sign-in screen; sign in as usual.</p>
+      <p style={step}>Open <strong>WTS Proprietor Assistant</strong> from the home screen. Sign in if asked; the next screen is Chat Assistant.</p>
       <p style={step}>Then tap the bell and turn notifications on, so notices come from the app.</p>
 
       <h2 style={{ fontSize: 19, color: "#071d3b", margin: "22px 0 10px" }}>If it still closes at once</h2>
@@ -78,6 +78,9 @@ export default function AssistantAppPage() {
       </p>
     </div>
 
+    <p style={{ marginTop: 24, color: "#5b6880", fontSize: 14 }}>
+      Need the staff dashboard instead? <a href="/staff-app" style={link}>Install WTS Staff Portal</a>. These are separate apps and can be installed together.
+    </p>
     <p style={{ marginTop: 24, color: "#5b6880", fontSize: 14 }}>
       The app opens the same private assistant. The bell and the notice details work as before, and a notice tapped from the phone&apos;s notification shade opens that notice inside the app.
       Questions? Ask the proprietor assistant on the website, or the school system agent.

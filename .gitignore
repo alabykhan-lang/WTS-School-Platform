@@ -3,6 +3,7 @@ node_modules/
 *.tsbuildinfo
 .gradle/
 android-app/build/
+staff-android-app/build/
 /build/
 .vercel
 .env*

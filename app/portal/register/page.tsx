@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
+import { safeWorkspaceReturnTo, workspaceSignInHref } from "../../../data/workspace-return";
 
 type RegistrationForm = {
   fullName: string;
@@ -83,6 +84,12 @@ export default function StaffRegistrationPage() {
   const [submitted, setSubmitted] = useState(false);
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<MessageTone>("info");
+  const [returnTo, setReturnTo] = useState("/workspace");
+
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    setReturnTo(safeWorkspaceReturnTo(query.get("return_to"), window.location.origin));
+  }, []);
 
   function updateField(field: keyof RegistrationForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -135,10 +142,14 @@ export default function StaffRegistrationPage() {
     }
   }
 
+  const signInHref = workspaceSignInHref(returnTo);
+  const helpQuery = new URLSearchParams({ return_to: returnTo });
+  const entryLabel = returnTo === "/assistant" || returnTo.startsWith("/assistant?") ? "Chat Assistant" : "Staff Portal";
+
   return (
     <main id="main-content" className="portalSignInPage portalEntryPage">
       <section className="portalSignInCard portalEntryCard portalRegistrationCard" aria-labelledby="registration-title">
-        <Link className="portalBackLink" href="/portal/sign-in">← Back to Staff Portal</Link>
+        <Link className="portalBackLink" href={signInHref}>← Back to {entryLabel}</Link>
         <p className="eyebrow">STAFF PORTAL</p>
         <h1 id="registration-title">{submitted ? "Registration received." : "New Staff Registration"}</h1>
         {!submitted ? <>
@@ -162,8 +173,9 @@ export default function StaffRegistrationPage() {
 
         <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + tone} role="status" aria-live="polite">{message}</p>
         <div className="portalEntryActions">
-          <Link href="/portal/account-recovery">Forgot Password</Link>
-          <Link href="/portal/help">Need Help Signing In?</Link>
+          {submitted ? <Link href={signInHref}>Sign in to {entryLabel}</Link> : null}
+          <Link href={`/portal/account-recovery?${helpQuery}`}>Forgot Password</Link>
+          <Link href={`/portal/help?${helpQuery}`}>Need Help Signing In?</Link>
         </div>
       </section>
     </main>

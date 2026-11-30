@@ -1,0 +1,184 @@
+package com.waytosuccess.staffportal;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/** A separate staff launcher and cookie store, never the assistant's workspace. */
+public class MainActivity extends Activity {
+    private static final String HOME = "https://wts-school-platform.vercel.app/workspace";
+    private static final String[] ALLOWED_HOSTS = {
+        "wts-school-platform.vercel.app", "portal.waytosuccessschools.com",
+        "wts-result-system.vercel.app", "wts-central-registry.vercel.app"
+    };
+    private static final int FILE_PICKER = 1001;
+    private WebView web;
+    private ValueCallback<Uri[]> fileCallback;
+
+    private static boolean isTrusted(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        for (String host : ALLOWED_HOSTS) {
+            if (host.equalsIgnoreCase(uri.getHost())) return true;
+        }
+        return false;
+    }
+
+    private static boolean isAssistant(Uri uri) {
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        return ("wts-school-platform.vercel.app".equalsIgnoreCase(uri.getHost())
+                || "portal.waytosuccessschools.com".equalsIgnoreCase(uri.getHost()))
+            && (path.equals("/assistant") || path.startsWith("/assistant/") || path.equals("/assistant-app"));
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFFF0F7F4);
+        web.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setTextZoom(100);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
+
+        web.setWebViewClient(new WebViewClient() {
+            private boolean navigate(Uri uri) {
+                if (isTrusted(uri)) {
+                    if (isAssistant(uri)) {
+                        // A stale link or server redirect must not turn this app into chat.
+                        web.loadUrl(HOME);
+                        return true;
+                    }
+                    if ("/portal/sign-in".equals(uri.getPath()) || "/portal/account-recovery".equals(uri.getPath())
+                            || "/portal/register".equals(uri.getPath())) {
+                        String target = uri.getQueryParameter("return_to");
+                        String returnPath = target == null ? "" : Uri.parse(target).getPath();
+                        if (target == null || (returnPath != null && returnPath.startsWith("/assistant"))) {
+                            Uri.Builder destination = uri.buildUpon().clearQuery();
+                            for (String key : uri.getQueryParameterNames()) {
+                                if (!key.equals("return_to")) {
+                                    for (String value : uri.getQueryParameters(key)) destination.appendQueryParameter(key, value);
+                                }
+                            }
+                            web.loadUrl(destination.appendQueryParameter("return_to", "/workspace").build().toString());
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+                catch (Exception ignored) { /* The current page remains available. */ }
+                return true;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return request.isForMainFrame() && navigate(request.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String address) {
+                return navigate(Uri.parse(address));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String address) {
+                CookieManager.getInstance().flush();
+                Uri uri = Uri.parse(address);
+                if (isAssistant(uri)) { view.loadUrl(HOME); return; }
+                if (isTrusted(uri)) {
+                    view.evaluateJavascript("window.print=function(){AndroidPrint.printPage('portrait');};", null);
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try { startActivityForResult(params.createIntent(), FILE_PICKER); return true; }
+                catch (Exception ignored) { fileCallback = null; return false; }
+            }
+        });
+        web.setDownloadListener((address, agent, disposition, mime, length) -> {
+            Uri uri = Uri.parse(address);
+            if (!isTrusted(uri)) return;
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(uri);
+                request.setMimeType(mime);
+                String cookies = CookieManager.getInstance().getCookie(address);
+                if (cookies != null) request.addRequestHeader("Cookie", cookies);
+                if (agent != null) request.addRequestHeader("User-Agent", agent);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    android.webkit.URLUtil.guessFileName(address, disposition, mime));
+                ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
+            } catch (Exception ignored) { /* Leave the page available for another attempt. */ }
+        });
+        setContentView(web);
+        web.requestApplyInsets();
+        // Always enter the staff workspace, not an accidentally restored chat URL.
+        web.loadUrl(HOME);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == FILE_PICKER && fileCallback != null) {
+            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            fileCallback = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
+    }
+
+    private class PrintBridge {
+        @JavascriptInterface public void printPage() { printPage("portrait"); }
+        @JavascriptInterface public void printPortrait() { printPage("portrait"); }
+        @JavascriptInterface public void printLandscape() { printPage("landscape"); }
+        @JavascriptInterface public void printPage(String orientation) {
+            runOnUiThread(() -> {
+                if (web == null || !isTrusted(Uri.parse(web.getUrl() == null ? "" : web.getUrl()))) return;
+                PrintAttributes.MediaSize size = "landscape".equalsIgnoreCase(orientation)
+                    ? PrintAttributes.MediaSize.ISO_A4.asLandscape() : PrintAttributes.MediaSize.ISO_A4.asPortrait();
+                ((PrintManager) getSystemService(Context.PRINT_SERVICE)).print("WTS Staff Portal Print",
+                    web.createPrintDocumentAdapter("WTS Staff Portal"), new PrintAttributes.Builder()
+                        .setMediaSize(size).setColorMode(PrintAttributes.COLOR_MODE_COLOR).build());
+            });
+        }
+    }
+}

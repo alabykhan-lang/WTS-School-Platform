@@ -366,7 +366,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           ? "ACCESS:This account does not have proprietor or developer access."
           : code === "ASSISTANT_UNAVAILABLE"
             ? "SLOW:The school records are slow right now."
-            : "Your session could not be verified. Please sign in to the Staff Portal.");
+            : "Your session could not be verified. Please sign in to the Chat Assistant.");
       });
   }, []);
 
@@ -1647,7 +1647,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <p>{(loadError || "Checking your signed-in account…").replace(/^(ACCESS|SLOW):/, "")}</p>
         {loadError.startsWith("SLOW:") && <button type="button" onClick={() => window.location.reload()}>Try again</button>}
         {loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in again instead</a>}
-        {!!loadError && !loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in to the Staff Portal</a>}
+        {!!loadError && !loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in to the Chat Assistant</a>}
       </div>
     </main>;
   }

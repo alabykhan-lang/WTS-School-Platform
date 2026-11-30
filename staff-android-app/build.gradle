@@ -1,0 +1,34 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.waytosuccess.staffportal"
+    compileSdk 35
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        // Retain the original Staff Portal identity; never replace the assistant.
+        applicationId "com.waytosuccess.staffportal"
+        minSdk 23
+        targetSdk 35
+        versionCode 8
+        versionName "2.3.5"
+        resValue "string", "staff_portal_app_name", "WTS Staff Portal"
+    }
+
+    // The school artwork is shared, but the launcher, label and app data are not.
+    sourceSets.main.res.srcDirs = ["../android-app/src/main/res"]
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Match the original internally distributed Staff Portal build.
+            signingConfig signingConfigs.debug
+        }
+    }
+}

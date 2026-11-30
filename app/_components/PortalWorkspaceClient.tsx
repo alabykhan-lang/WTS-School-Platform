@@ -5,6 +5,7 @@ import { FormEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useStat
 import { staffPortalModules } from "../../data/staff-portal-modules";
 import { getModuleLaunchUrl, portalOrigins } from "../../data/portal-config";
 import { PortalIntro } from "./PortalIntro";
+import { safeWorkspaceReturnTo } from "../../data/workspace-return";
 
 export type WorkspaceSession = {
   ok: boolean;
@@ -292,18 +293,6 @@ async function readWorkspace<T>() {
   return payload as T;
 }
 
-function safeWorkspaceReturnTo(value: string | null) {
-  if (!value) return "/assistant";
-  try {
-    const parsed = new URL(value, window.location.origin);
-    if (parsed.origin !== window.location.origin) return "/assistant";
-    if (parsed.pathname !== "/api/sso/authorize" && parsed.pathname !== "/assistant" && parsed.pathname !== "/workspace") return "/assistant";
-    return `${parsed.pathname}${parsed.search}`;
-  } catch {
-    return "/assistant";
-  }
-}
-
 export function PortalSignIn() {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -318,11 +307,11 @@ export function PortalSignIn() {
   /** An unactivated account is sent straight to the password route. */
   const [needsRecovery, setNeedsRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [returnTo, setReturnTo] = useState("/assistant");
+  const [returnTo, setReturnTo] = useState("/workspace");
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    setReturnTo(safeWorkspaceReturnTo(query.get("return_to")));
+    setReturnTo(safeWorkspaceReturnTo(query.get("return_to"), window.location.origin));
   }, []);
 
   async function submitLogin(event: FormEvent<HTMLFormElement>) {

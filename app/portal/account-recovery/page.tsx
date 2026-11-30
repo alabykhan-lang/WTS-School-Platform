@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { safeWorkspaceReturnTo, workspaceSignInHref } from "../../../data/workspace-return";
 
 type MessageTone = "error" | "success" | "info";
 
@@ -35,11 +36,13 @@ export default function AccountRecoveryPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<MessageTone>("info");
+  const [returnTo, setReturnTo] = useState("/workspace");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setToken(params.get("token") || "");
     setLogin(params.get("login") || "");
+    setReturnTo(safeWorkspaceReturnTo(params.get("return_to"), window.location.origin));
     setReady(true);
   }, []);
 
@@ -74,7 +77,7 @@ export default function AccountRecoveryPage() {
       setCompleted(true);
       setPassword("");
       setConfirmPassword("");
-      showMessage("Your password has been saved. Return to the Staff Portal and sign in with your Staff Number.", "success");
+      showMessage("Your password has been saved. Return to sign in with your Staff Number.", "success");
     } catch (error) {
       const errorCode = error && typeof error === "object" && "code" in error ? String(error.code) : "RECOVERY_SERVICE_UNAVAILABLE";
       showMessage(friendlyMessage(errorCode), "error");
@@ -84,12 +87,15 @@ export default function AccountRecoveryPage() {
   }
 
   const tokenFlow = ready && Boolean(token);
+  const signInHref = workspaceSignInHref(returnTo);
+  const entryLabel = returnTo === "/assistant" || returnTo.startsWith("/assistant?") ? "Chat Assistant" : "Staff Portal";
+  const helpQuery = new URLSearchParams({ return_to: returnTo });
 
   return (
     <main id="main-content" className="portalSignInPage portalEntryPage">
       <section className="portalSignInCard portalEntryCard" aria-labelledby="recovery-title">
-        <Link className="portalBackLink" href="/portal/sign-in">← Back to Staff Portal</Link>
-        <p className="eyebrow">STAFF PORTAL</p>
+        <Link className="portalBackLink" href={signInHref}>← Back to {entryLabel}</Link>
+        <p className="eyebrow">{entryLabel.toUpperCase()}</p>
         <h1 id="recovery-title">{completed ? "Password saved." : "Forgot Password"}</h1>
         <p>
           {tokenFlow
@@ -122,9 +128,10 @@ export default function AccountRecoveryPage() {
 
         <p className={"portalAuthMessage " + (message ? "isVisible " : "") + "portalAuthMessage--" + tone} role="status" aria-live="polite">{message}</p>
         <div className="portalEntryActions">
-          <Link href="/portal/account-recovery">Forgot Password</Link>
-          <Link href="/portal/register">New Staff Registration</Link>
-          <Link href="/portal/help">Need Help Signing In?</Link>
+          {completed ? <Link href={signInHref}>Sign in to {entryLabel}</Link> : null}
+          <Link href={`/portal/account-recovery?${helpQuery}`}>Forgot Password</Link>
+          <Link href={`/portal/register?${helpQuery}`}>New Staff Registration</Link>
+          <Link href={`/portal/help?${helpQuery}`}>Need Help Signing In?</Link>
         </div>
       </section>
     </main>

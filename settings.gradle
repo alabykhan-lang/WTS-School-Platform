@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WTSStaffPortal"
 include ":android-app"
+include ":staff-android-app"

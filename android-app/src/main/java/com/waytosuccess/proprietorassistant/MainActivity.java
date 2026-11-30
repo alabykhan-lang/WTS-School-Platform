@@ -160,7 +160,28 @@ public class MainActivity extends Activity {
         if (data == null) return Uri.parse(HOME);
         boolean host = "https".equalsIgnoreCase(data.getScheme()) && HOST.equalsIgnoreCase(data.getHost());
         String path = data.getPath() == null ? "" : data.getPath();
-        return host && path.startsWith("/assistant") ? data : Uri.parse(HOME);
+        return host && (path.equals("/assistant") || path.startsWith("/assistant/")) ? data : Uri.parse(HOME);
+    }
+
+    /** Authentication belongs to this entry point, not the staff default. */
+    private Uri assistantNavigationTarget(Uri uri) {
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (path.equals("/portal/sign-in") || path.equals("/portal/account-recovery") || path.equals("/portal/register")) {
+            String back = uri.getQueryParameter("return_to");
+            if (back == null || !(back.equals("/assistant") || back.startsWith("/assistant?"))) {
+                Uri.Builder next = uri.buildUpon().clearQuery();
+                for (String key : uri.getQueryParameterNames()) {
+                    if (!key.equals("return_to")) {
+                        for (String value : uri.getQueryParameters(key)) next.appendQueryParameter(key, value);
+                    }
+                }
+                return next.appendQueryParameter("return_to", "/assistant").build();
+            }
+        }
+        if (path.equals("/") || path.equals("/portal") || path.equals("/workspace") || path.startsWith("/workspace/")) {
+            return Uri.parse(HOME);
+        }
+        return uri;
     }
 
     /**
@@ -476,11 +497,13 @@ public class MainActivity extends Activity {
         });
 
         web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
-                Uri next = request.getUrl();
+            private boolean navigate(WebView view, Uri next) {
                 boolean ours = "https".equalsIgnoreCase(next.getScheme()) && HOST.equalsIgnoreCase(next.getHost());
-                if (ours) return false;
+                if (ours) {
+                    Uri destination = assistantNavigationTarget(next);
+                    if (!destination.equals(next)) { view.loadUrl(destination.toString()); return true; }
+                    return false;
+                }
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, next));
                 } catch (Throwable ignored) {
@@ -490,7 +513,23 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                return request.isForMainFrame() && navigate(view, request.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String address) {
+                return navigate(view, Uri.parse(address));
+            }
+
+            @Override
             public void onPageFinished(WebView view, String address) {
+                Uri current = Uri.parse(address);
+                if (HOST.equalsIgnoreCase(current.getHost())) {
+                    Uri destination = assistantNavigationTarget(current);
+                    if (!destination.equals(current)) { view.loadUrl(destination.toString()); return; }
+                }
                 // While this page is open it drains the queue, so a finished task
                 // is not held for the minute cron. Plain fetch, the page's own
                 // cookie authenticates it.

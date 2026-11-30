@@ -183,7 +183,7 @@ export function StaffPortalClient() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "logout" }),
     }).catch(() => {});
-    window.location.assign("/portal/sign-in");
+    window.location.assign("/portal/sign-in?return_to=%2Fworkspace");
   }
 
   const access = useMemo(() => {
@@ -244,7 +244,7 @@ export function StaffPortalClient() {
           <h1>Sign in is required.</h1>
           <p>{error || "Sign in to view the school duties and services assigned to you."}</p>
           <div className="staffPortalGateActions">
-            <Link className="primaryButton" href="/portal/sign-in">Sign in</Link>
+            <Link className="primaryButton" href="/portal/sign-in?return_to=%2Fworkspace">Sign in</Link>
             <Link className="secondaryButton" href="/portal/register">New staff registration</Link>
           </div>
           <button type="button" className="staffPortalRetry" onClick={() => void refresh()}>Try again</button>

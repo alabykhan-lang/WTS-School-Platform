@@ -1,11 +1,17 @@
 import Link from "next/link";
+import { safeWorkspaceReturnTo, workspaceSignInHref } from "../../../data/workspace-return";
 
-export default function StaffPortalHelpPage() {
+export default async function StaffPortalHelpPage({ searchParams }: { searchParams: Promise<{ return_to?: string }> }) {
+  const query = await searchParams;
+  const returnTo = safeWorkspaceReturnTo(query.return_to || null, "https://wts-school-platform.vercel.app");
+  const signInHref = workspaceSignInHref(returnTo);
+  const helpQuery = new URLSearchParams({ return_to: returnTo });
+  const entryLabel = returnTo === "/assistant" || returnTo.startsWith("/assistant?") ? "Chat Assistant" : "Staff Portal";
   return (
     <main id="main-content" className="portalSignInPage portalEntryPage">
       <section className="portalSignInCard portalEntryCard" aria-labelledby="help-title">
-        <Link className="portalBackLink" href="/portal/sign-in">← Back to Staff Portal</Link>
-        <p className="eyebrow">STAFF PORTAL</p>
+        <Link className="portalBackLink" href={signInHref}>← Back to {entryLabel}</Link>
+        <p className="eyebrow">{entryLabel.toUpperCase()}</p>
         <h1 id="help-title">Need Help Signing In?</h1>
         <p>Choose the path that matches your school account.</p>
         <div className="portalHelpList">
@@ -16,9 +22,9 @@ export default function StaffPortalHelpPage() {
           <div><strong>Registration received · Pending Management Approval</strong><span>Wait for management approval. Pending registrations cannot open school modules.</span></div>
         </div>
         <div className="portalEntryActions">
-          <Link href="/portal/sign-in">Open Staff Portal</Link>
-          <Link href="/portal/account-recovery">Forgot Password</Link>
-          <Link href="/portal/register">New Staff Registration</Link>
+          <Link href={signInHref}>Open {entryLabel}</Link>
+          <Link href={`/portal/account-recovery?${helpQuery}`}>Forgot Password</Link>
+          <Link href={`/portal/register?${helpQuery}`}>New Staff Registration</Link>
         </div>
       </section>
     </main>

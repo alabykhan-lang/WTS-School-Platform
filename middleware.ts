@@ -43,8 +43,9 @@ export function middleware(request: NextRequest) {
   }
 
   const destination = request.nextUrl.clone();
-  destination.pathname = request.cookies.has(WORKSPACE_SESSION_COOKIE) ? "/assistant" : "/portal/sign-in";
+  destination.pathname = request.cookies.has(WORKSPACE_SESSION_COOKIE) ? "/workspace" : "/portal/sign-in";
   destination.search = request.nextUrl.search;
+  if (!request.cookies.has(WORKSPACE_SESSION_COOKIE)) destination.searchParams.set("return_to", "/workspace");
   requestHeaders.set("x-wts-protected-route", "1");
   return NextResponse.rewrite(destination, { request: { headers: requestHeaders } });
 }
