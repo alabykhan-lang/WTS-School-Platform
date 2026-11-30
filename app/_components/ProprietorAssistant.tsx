@@ -888,7 +888,6 @@ export function ProprietorAssistant() {
 
   const showModels = config.is_admin === true;
   const title = tab === "chats" ? `Good day, ${name}` : tab === "models" && showModels ? "Models" : "Usage";
-  const invite = (text: string) => { setTab("chats"); void send(undefined, text); };
 
   return <main className="assistantShell">
     <header className="assistantTopbar">
@@ -905,11 +904,6 @@ export function ProprietorAssistant() {
           <span className="assistantOrb">WTS</span>
           <h2>Ask me anything about the school.</h2>
           <p>Results, learners, classes, fees — I read the live records before I answer, and I can save changes for you.</p>
-          <div className="assistantChips">
-            <button type="button" onClick={() => invite("Which class is the most competitive right now?")}>Which class is the most competitive?</button>
-            <button type="button" onClick={() => invite("How is JSS 2 doing this term?")}>How is JSS 2 doing?</button>
-            <button type="button" onClick={() => invite("Which classes have no marks recorded yet?")}>Who has no marks yet?</button>
-          </div>
         </div>}
         {activeThread?.messages.map((message, index) => {
           const doc = message.doc;
