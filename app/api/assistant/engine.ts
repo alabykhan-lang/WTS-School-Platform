@@ -69,6 +69,7 @@ export function readProviderUrl(value: unknown) {
   const path = parsed.pathname.replace(/\/+$/, "");
   if (/\/(chat\/completions|responses)$/.test(path)) return normalised;
   const base = path === "" ? PROVIDER_BASES[parsed.hostname] || "/v1" : "";
+  if (parsed.hostname === "api.xingchiapi.com") return `${parsed.origin}${base || "/v1"}/responses`;
   if (base) return `${parsed.origin}${base}/chat/completions`;
   return `${normalised}/chat/completions`;
 }
