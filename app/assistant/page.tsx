@@ -8,10 +8,13 @@ export const metadata: Metadata = {
   title: "Proprietor Assistant",
   description: "Private Way to Success school administration assistant.",
   robots: { index: false, follow: false },
+  manifest: "/assistant/manifest.webmanifest",
 };
 
 export default async function AssistantPage() {
   const cookieStore = await cookies();
   if (!cookieStore.has(WORKSPACE_SESSION_COOKIE) && process.env.NODE_ENV === "production") redirect("/portal/sign-in?return_to=%2Fassistant");
-  return <ProprietorAssistant />;
+  // The stamp proves which build a phone is actually running after a deploy.
+  const build = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || "dev").slice(0, 7);
+  return <ProprietorAssistant build={build} />;
 }

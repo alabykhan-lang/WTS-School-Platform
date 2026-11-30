@@ -3,5 +3,8 @@ node_modules/
 *.tsbuildinfo
 .gradle/
 android-app/build/
+/build/
 .vercel
 .env*
+local.properties
+supabase/.temp/

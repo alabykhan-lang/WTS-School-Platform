@@ -10,8 +10,8 @@ export default function StaffPortalHelpPage() {
         <p>Choose the path that matches your school account.</p>
         <div className="portalHelpList">
           <div><strong>Already use the School Portal?</strong><span>Sign in with your official registered email or staff number.</span></div>
-          <div><strong>Forgot your password?</strong><span>Use Forgot Password with your Staff Number and the shared WTS teacher code.</span></div>
-          <div><strong>Existing staff?</strong><span>Sign in with the password you already have — no activation step is needed. If the password is lost, use Forgot Password.</span></div>
+          <div><strong>Forgot your password?</strong><span>Use Forgot Password with your staff email and the shared school key, then set a password of at least 7 characters.</span></div>
+          <div><strong>Existing staff?</strong><span>Sign in with the password you already have. Never set one before, or lost it? Use Forgot Password with the school key.</span></div>
           <div><strong>Newly employed?</strong><span>Use New Staff Registration. Management approval is required before access is available.</span></div>
           <div><strong>Registration received · Pending Management Approval</strong><span>Wait for management approval. Pending registrations cannot open school modules.</span></div>
         </div>

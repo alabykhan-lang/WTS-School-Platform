@@ -59,7 +59,7 @@ function friendlyMessage(code: string) {
     PHONE_REQUIRED: "Enter a phone number.",
     WHATSAPP_NUMBER_INVALID: "Check the WhatsApp number.",
     PHOTOGRAPH_INVALID: "Choose a smaller, valid photograph.",
-    PASSWORD_REQUIREMENTS_NOT_MET: "Use a password of at least 10 characters with uppercase, lowercase and a number.",
+    PASSWORD_REQUIREMENTS_NOT_MET: "Use a password of at least 7 characters. Any letters, numbers or symbols will do.",
     STAFF_REGISTRATION_ALREADY_ON_FILE: "A registration or staff identity is already on file for these details. Do not register again.",
     STAFF_REGISTRATION_SERVICE_UNAVAILABLE: "Registration is temporarily unavailable. Please try again later.",
     STAFF_REGISTRATION_FAILED: "Registration could not be submitted. Please try again.",
@@ -153,7 +153,7 @@ export default function StaffRegistrationPage() {
           <label>WhatsApp Number<input name="whatsappNumber" type="tel" autoComplete="tel" maxLength={40} value={form.whatsappNumber} onChange={(event) => updateField("whatsappNumber", event.target.value)} /></label>
           <label className="portalFieldWide">Address<textarea name="address" rows={3} maxLength={500} value={form.address} onChange={(event) => updateField("address", event.target.value)} /></label>
           <label className="portalFieldWide">Emergency Contact<input name="emergencyContact" maxLength={240} placeholder="Name and phone number" value={form.emergencyContact} onChange={(event) => updateField("emergencyContact", event.target.value)} /></label>
-          <label>Create Password<input name="password" type="password" autoComplete="new-password" required minLength={10} maxLength={512} placeholder="At least 10 characters, one CAPITAL, one small letter, one number" value={form.password} onChange={(event) => updateField("password", event.target.value)} /></label>
+          <label>Create Password<input name="password" type="password" autoComplete="new-password" required minLength={7} maxLength={512} placeholder="At least 7 characters — any letters, numbers or symbols" value={form.password} onChange={(event) => updateField("password", event.target.value)} /></label>
           <label className="portalFieldWide">Photograph<input type="file" accept="image/*" capture="environment" onChange={choosePhoto} /></label>
           {form.photo ? <div className="portalPhotoPreviewWrap portalFieldWide"><img className="portalPhotoPreview" src={form.photo} alt="Selected staff photograph preview" /><button className="portalSecondaryButton" type="button" onClick={() => updateField("photo", "")}>Remove photograph</button></div> : null}
           <p className="portalFormHelp portalFieldWide">{photoBusy ? "Preparing photograph…" : "The photograph is resized before submission."}</p>

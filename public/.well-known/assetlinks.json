@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.waytosuccess.proprietorassistant",
+      "sha256_cert_fingerprints": [
+        "80:87:F9:90:18:6B:A9:CE:5E:C9:AB:BE:CF:A5:6D:28:47:D2:50:D0:82:CA:DA:EE:6B:D8:2B:69:9B:E7:E5:6D"
+      ]
+    }
+  }
+]

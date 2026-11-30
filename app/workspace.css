@@ -679,6 +679,7 @@ body:has(.portalEntryPage) { background: #eef4f1; }
 .portalAuthMessage--error { color: #a33f3f; }
 .portalAuthMessage--success { color: #1d6a4b; }
 .portalAuthMessage--info { color: #496278; }
+.portalAuthRecovery { margin-left: 3px; color: #1d6a4b; font-weight: 700; text-decoration: underline; }
 .portalAuthNotes { display: grid; gap: 5px; margin: 20px 0 0; padding-left: 18px; color: #718078; font-size: 11px; line-height: 1.55; }
 .portalEntryNotice { display: grid; gap: 7px; margin-top: 28px; padding: 16px 17px; border-left: 3px solid var(--gold); background: #fff8e9; color: #735d37; font-size: 13px; line-height: 1.55; }
 .portalEntryNotice--success { border-left-color: var(--green); background: #edf8f1; color: #2f684d; }
