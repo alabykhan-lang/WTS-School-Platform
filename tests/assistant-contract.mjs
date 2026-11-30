@@ -345,3 +345,8 @@ assert.match(notifyRoute, /school_assistant_notification_detail/);
 assert.match(route, /history\.\$\{resource\}/);
 assert.match(route, /resource === "enrollments"/);
 assert.match(route, /closed terms are readable read-only/);
+
+// Gemini 3 signs every function call and refuses a replay that drops the
+// signature, so the provider's own fields on a call must survive both ways.
+assert.match(route, /item\.extra_content/);
+assert.match(route, /extra_content: call\.extra/);
