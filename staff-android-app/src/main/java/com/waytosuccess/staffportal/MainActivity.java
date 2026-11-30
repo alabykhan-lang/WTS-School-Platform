@@ -5,10 +5,15 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -17,6 +22,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 /** A separate staff launcher and cookie store, never the assistant's workspace. */
 public class MainActivity extends Activity {
@@ -47,13 +53,33 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        web = new WebView(this);
-        web.setBackgroundColor(0xFFF0F7F4);
-        web.setOnApplyWindowInsetsListener((view, insets) -> {
+        // Pad the native container, not the WebView: fixed web navigation is
+        // positioned against the WebView viewport, ignoring WebView padding.
+        FrameLayout content = new FrameLayout(this);
+        content.setBackgroundColor(0xFF071B33);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) controller.setSystemBarsAppearance(0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return WindowInsets.CONSUMED;
+            }
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
+            return insets.consumeSystemWindowInsets();
         });
+        web = new WebView(this);
+        web.setBackgroundColor(0xFFF0F7F4);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -139,8 +165,10 @@ public class MainActivity extends Activity {
                 ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
             } catch (Exception ignored) { /* Leave the page available for another attempt. */ }
         });
-        setContentView(web);
-        web.requestApplyInsets();
+        content.addView(web, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(content);
+        content.requestApplyInsets();
         // Always enter the staff workspace, not an accidentally restored chat URL.
         web.loadUrl(HOME);
     }

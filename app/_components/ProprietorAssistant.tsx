@@ -234,6 +234,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const testRef = useRef(false);
   testRef.current = testMode;
   const [drawer, setDrawer] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
@@ -1638,6 +1640,29 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     finally { setBusy(false); }
   }
 
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      const response = await fetch("/api/workspace-session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.ok) throw new Error("SIGN_OUT_FAILED");
+      stopCamera();
+      // Keep this account's saved chats; only end the signed-in session.
+      window.location.replace("/portal/sign-in?return_to=%2Fassistant");
+    } catch {
+      setSignOutError("Could not sign out. Check your connection and try again.");
+      setSigningOut(false);
+    }
+  }
+
   if (!config) {
     return <main className="assistantGate">
       <div className="assistantGateCard">
@@ -1648,6 +1673,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {loadError.startsWith("SLOW:") && <button type="button" onClick={() => window.location.reload()}>Try again</button>}
         {loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in again instead</a>}
         {!!loadError && !loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in to the Chat Assistant</a>}
+        {!!loadError && <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}
+        {!!signOutError && <p role="alert">{signOutError}</p>}
       </div>
     </main>;
   }
@@ -1671,6 +1698,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <h1>{title}</h1>
       </div>
       <div className="assistantTopActions">
+        <button type="button" className="assistantSignOut" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>
         <button type="button" className="assistantBell" onClick={openNotices} aria-label={unread ? `Notices, ${unread} unread` : "Notices"}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
           {!!unread && <b>{unread > 9 ? "9+" : unread}</b>}
@@ -1678,6 +1706,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         </button>
       </div>
     </header>
+
+    {!!signOutError && <p className="assistantSignOutError" role="alert">{signOutError}</p>}
 
     {noticeOpen && <div className="assistantNoticeSheet" role="dialog" aria-label="Notices">
       <div className="assistantNoticeHead">
@@ -1991,6 +2021,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       <div className="assistantSidebarFoot">
         <span>Chats are separate for every account.</span>
         <a href="/workspace">Staff Portal</a>
+        <button className="assistantSignOut" type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>
+        {!!signOutError && <p role="alert">{signOutError}</p>}
       </div>
     </aside>
   </main>;

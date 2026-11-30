@@ -53,6 +53,6 @@ assert.match(staff, /if \(isAssistant\(uri\)\)/);
 assert.match(chat, /HOME = "https:\/\/" \+ HOST \+ "\/assistant"/);
 assert.match(chat, /assistantNavigationTarget/);
 assert.match(chat, /appendQueryParameter\("return_to", "\/assistant"\)/);
-assert.match(await read("app/staff-app/page.tsx"), /WTS-Staff-Portal-v2\.3\.5\.apk/);
+assert.match(await read("app/staff-app/page.tsx"), /WTS-Staff-Portal-v2\.3\.6\.apk/);
 assert.match(await read("app/assistant-app/page.tsx"), /WTS-Proprietor-Assistant-v1\.3\.7\.apk/);
 console.log("Staff and assistant entry-routing contract passed");

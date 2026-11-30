@@ -271,6 +271,10 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
 .assistantChatDelete:hover { color: #ffb4ad; }
 .assistantSidebarFoot { border-top: 1px solid #ffffff26; padding-top: 10px; display: grid; gap: 6px; font-size: 11.5px; color: #cbd6e3; }
 .assistantSidebarFoot a { color: var(--wts-mint); font-weight: 700; }
+.assistantSignOut { flex: none; min-height: 40px; border: 1px solid var(--wts-line); border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--wts-navy); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.assistantSignOut:disabled { opacity: .6; cursor: wait; }
+.assistantSidebarFoot .assistantSignOut { margin-top: 6px; text-align: left; background: transparent; border-color: #ffffff40; color: var(--wts-mint); }
+.assistantSignOutError { flex: none; margin: 0; padding: 10px 14px; background: #fdf0ef; color: #a4372f; font-size: 13px; }
 
 /* Gate */
 .assistantGate { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: var(--wts-navy); padding: 22px; }
