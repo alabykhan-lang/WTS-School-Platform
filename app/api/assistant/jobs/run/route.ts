@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { callPrivilegedRpc, noStoreHeaders, resultErrorResponse } from "../../../identity/_lib";
-import { chargeUsage, currentSession, runTurnFor } from "../../engine";
+import { chargeUsage, currentSession, readSchoolModel, runTurnFor, schoolModelSettings } from "../../engine";
 import type { CurrentSession, ModelSettings } from "../../engine";
 
 export const runtime = "nodejs";
@@ -67,13 +67,18 @@ export async function POST(request: NextRequest) {
 
     const payload = (claim.payload || {}) as Record<string, unknown>;
     const savedSettings = (payload.settings || {}) as Record<string, unknown>;
-    const settings: ModelSettings = {
+    let settings: ModelSettings = {
       key: String(savedSettings.key || ""),
       url: String(savedSettings.url || ""),
       model: String(savedSettings.model || ""),
       label: String(savedSettings.model || ""),
       effort: typeof savedSettings.effort === "string" ? savedSettings.effort : "",
     };
+    // A proprietor job does not carry the key; read the school model instead.
+    if (payload.shared === true) {
+      const shared = schoolModelSettings(await readSchoolModel(true));
+      if (shared) settings = { ...shared };
+    }
     const messages = Array.isArray(payload.messages) ? payload.messages as Record<string, unknown>[] : [];
     const isTestRun = payload.test === true;
     const threadId = String(claim.thread_id || "");

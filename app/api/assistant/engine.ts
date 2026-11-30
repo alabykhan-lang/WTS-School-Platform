@@ -555,6 +555,71 @@ export function cleanUsage(raw: unknown): Usage | null {
   };
 }
 
+/**
+ * The model the developer picked for the whole school. Its key stays on the
+ * server, so the proprietor's account answers through the same model without
+ * a key on their phone.
+ */
+export async function readSchoolModel(withKey = false): Promise<Record<string, unknown> | null> {
+  try {
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>("school_assistant_model_read", { p_with_key: withKey });
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A saved school model turned into what the provider call needs, or null when unusable. */
+export function schoolModelSettings(raw: Record<string, unknown> | null): ModelSettings | null {
+  if (!raw) return null;
+  const model = String(raw.model || "").trim();
+  const key = String(raw.key || "").trim();
+  if (!model || !key) return null;
+  let url = PROVIDER_URL;
+  try {
+    url = readProviderUrl(raw.url) || PROVIDER_URL;
+  } catch {
+    url = PROVIDER_URL;
+  }
+  const effort = ["low", "medium", "high"].includes(String(raw.effort || "")) ? String(raw.effort) : undefined;
+  return { key, url, model, label: String(raw.label || model), effort };
+}
+
+/**
+ * Save the model picked by the developer as the school's model. An empty key
+ * keeps the saved one, so switching the model name does not ask for the key
+ * again. The response never carries the key.
+ */
+export async function saveSchoolModel(current: CurrentSession, body: Record<string, unknown>) {
+  const model = typeof body.model === "string" ? body.model.trim().slice(0, 120) : "";
+  const label = typeof body.label === "string" ? body.label.trim().slice(0, 120) : "";
+  const key = typeof body.provider_key === "string" ? body.provider_key.trim() : "";
+  const effort = ["low", "medium", "high"].includes(String(body.effort || "")) ? String(body.effort) : "";
+  if (!model) return { ok: false, code: "ASSISTANT_MODEL_NOT_AVAILABLE" };
+  if (key.length > 500) throw new IdentityApiError("ASSISTANT_PROVIDER_KEY_INVALID", 400);
+  const url = readProviderUrl(body.provider_url);
+  const person = (current.context.person || {}) as Record<string, unknown>;
+  const by = String(person.full_name || person.staff_number || "").slice(0, 120);
+  const saved = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_save", {
+    p_model: model,
+    p_label: label,
+    p_url: url,
+    p_key: key,
+    p_effort: effort,
+    p_by: by,
+  });
+  return saved && typeof saved === "object" ? saved : { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
+}
+
+export async function clearSchoolModel() {
+  try {
+    const cleared = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_clear", {});
+    return cleared && typeof cleared === "object" ? cleared : { ok: true };
+  } catch {
+    return { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
+  }
+}
+
 /** The allowance is kept with the school settings so both accounts see the same meter. */
 export async function readUsage(current: CurrentSession) {
   try {
@@ -1966,18 +2031,24 @@ export type ModelSettings = { key: string; url: string; model: string; label: st
 
 export function providerFailure(status: number, detail: string): GatewayFailure {
   const channelMissing = /no available channel|no channel for model|model not available|not available for/i.test(detail);
+  // A used-up balance is not a bad key: say so, so nobody hunts for a typo.
+  // A 429 "quota" is a rate limit, so only call it credit on a refusal.
+  const outOfCredit = /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail)
+    || ([401, 402, 403].includes(status) && /quota|credit|balance/i.test(detail));
   const badKey = status === 400 && /api key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
-  const code = channelMissing
-    ? "ASSISTANT_MODEL_UNAVAILABLE"
-    : status === 401 || status === 403 || badKey
-      ? "ASSISTANT_MODEL_KEY_REJECTED"
-      : status === 404
-        ? "ASSISTANT_MODEL_NOT_FOUND"
-        : status === 429
-          ? "ASSISTANT_MODEL_RATE_LIMITED"
-          : status === 503
-            ? "ASSISTANT_MODEL_BUSY"
-            : "ASSISTANT_MODEL_REQUEST_FAILED";
+  const code = outOfCredit
+    ? "ASSISTANT_MODEL_QUOTA"
+    : channelMissing
+      ? "ASSISTANT_MODEL_UNAVAILABLE"
+      : status === 401 || status === 403 || badKey
+        ? "ASSISTANT_MODEL_KEY_REJECTED"
+        : status === 404
+          ? "ASSISTANT_MODEL_NOT_FOUND"
+          : status === 429
+            ? "ASSISTANT_MODEL_RATE_LIMITED"
+            : status === 503
+              ? "ASSISTANT_MODEL_BUSY"
+              : "ASSISTANT_MODEL_REQUEST_FAILED";
   return { ok: false, status, code, detail: detail.slice(0, 400) };
 }
 
@@ -2732,14 +2803,29 @@ export async function GET(request: NextRequest) {
     }
     const person = current.context.person && typeof current.context.person === "object" ? current.context.person as Record<string, unknown> : {};
     const usage = await readUsage(current);
+    // The model the developer set for the school; every account answers with it.
+    const savedSchool = await readSchoolModel(false);
+    const schoolModel = savedSchool && typeof savedSchool === "object" && String(savedSchool.model || "")
+      ? {
+          model: String(savedSchool.model),
+          label: String(savedSchool.label || savedSchool.model),
+          url: String(savedSchool.url || ""),
+          has_key: savedSchool.has_key === true,
+        }
+      : null;
+    const models = modelOptions();
+    if (schoolModel && !models.some((option) => option.id === schoolModel.model)) {
+      models.unshift({ id: schoolModel.model, label: schoolModel.label || schoolModel.model, description: "Used by every account." });
+    }
     return Response.json({
       usage,
       ok: true,
-      configured: Boolean(DEEPSEEK_KEY || GATEWAY_KEY),
+      configured: Boolean(DEEPSEEK_KEY || GATEWAY_KEY || schoolModel?.has_key),
       results_url: portalOrigins.results,
-      models: modelOptions(),
-      default_model: DEFAULT_MODEL,
+      models,
+      default_model: schoolModel?.model || DEFAULT_MODEL,
       default_url: DEEPSEEK_BASE,
+      shared_model: schoolModel,
       is_admin: authorityIsAdmin(current.context),
       is_owner: ownerAccount(person, current.context),
       person: { id: person.staff_id || person.person_id || current.id, full_name: person.full_name || "Proprietor" },
@@ -3033,6 +3119,16 @@ export async function POST(request: NextRequest) {
       return Response.json(await saveCardConfig(current, body), { headers: noStoreHeaders() });
     }
 
+    if (body.action === "share_model") {
+      if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
+      return Response.json(await saveSchoolModel(current, body), { headers: noStoreHeaders() });
+    }
+
+    if (body.action === "unshare_model") {
+      if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
+      return Response.json(await clearSchoolModel(), { headers: noStoreHeaders() });
+    }
+
     const suppliedKey = typeof body.provider_key === "string" ? body.provider_key.trim() : "";
     const suppliedUrl = readProviderUrl(body.provider_url);
     const suppliedModel = typeof body.model === "string" ? body.model.trim().replace(/^models\//, "") : "";
@@ -3043,13 +3139,26 @@ export async function POST(request: NextRequest) {
     const effort = ["low", "medium", "high"].includes(String(body.effort || "")) ? String(body.effort) : "";
     // The school's own key only fits the school's own provider host.
     const anotherHost = Boolean(suppliedUrl) && hostOfUrl(suppliedUrl) !== hostOfUrl(PROVIDER_URL);
-    const settings: ModelSettings = {
-      key: suppliedKey || (anotherHost ? "" : DEEPSEEK_KEY || GATEWAY_KEY),
-      url: suppliedUrl || PROVIDER_URL,
-      model: suppliedModel || DEFAULT_MODEL,
-      label: suppliedModel || DEFAULT_MODEL,
-      effort,
-    };
+    // The model the developer picked for the school, key included. A non-admin
+    // account always answers through it, so the proprietor does not need a key.
+    const school = schoolModelSettings(await readSchoolModel(true));
+    const settings: ModelSettings = isAdmin
+      ? {
+          key: suppliedKey || (anotherHost ? "" : school?.key || DEEPSEEK_KEY || GATEWAY_KEY),
+          url: suppliedUrl || school?.url || PROVIDER_URL,
+          model: suppliedModel || school?.model || DEFAULT_MODEL,
+          label: suppliedModel || school?.model || DEFAULT_MODEL,
+          effort: effort || school?.effort,
+        }
+      : school
+        ? { ...school }
+        : {
+            key: DEEPSEEK_KEY || GATEWAY_KEY,
+            url: PROVIDER_URL,
+            model: suppliedModel || DEFAULT_MODEL,
+            label: suppliedModel || DEFAULT_MODEL,
+            effort,
+          };
 
     if (body.action === "test") {
       if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
@@ -3076,11 +3185,14 @@ export async function POST(request: NextRequest) {
       // The whole turn is written down before anything runs, so a killed
       // function can be restarted from the same request. The worker route is
       // kicked here and again by the cron if this one never lands.
+      // A job that answers on the school model carries the flag, not the key;
+      // the worker reads the key from the server when it runs.
+      const usesSchoolModel = !isAdmin && Boolean(school);
       const created = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_job_enqueue", {
         p_session_id: current.id,
         p_session_secret: current.secret,
         p_job_id: jobId,
-        p_payload: { messages, settings: { url: settings.url, model: settings.model, effort: settings.effort, key: settings.key }, test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret, person_id: personId },
+        p_payload: { messages, settings: { url: usesSchoolModel ? "" : settings.url, model: settings.model, effort: settings.effort, key: usesSchoolModel ? "" : settings.key }, shared: usesSchoolModel, test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret, person_id: personId },
         p_thread_id: threadId || null,
       });
       if (!created?.ok) {

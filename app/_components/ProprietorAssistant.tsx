@@ -15,7 +15,8 @@ type Message = { role: "user" | "assistant"; content: string; failed?: boolean; 
 type Model = { id: string; label: string; description?: string; url?: string; providerId?: string };
 type Thread = { id: string; title: string; messages: Message[]; updatedAt: number };
 type Person = { id?: string; full_name?: string };
-type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; person?: Person };
+type SharedModelInfo = { model: string; label?: string; url?: string; has_key?: boolean };
+type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person };
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
 type Job = { threadId: string; messages: Message[]; started: number; jobId?: string };
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
@@ -42,6 +43,20 @@ const FALLBACK_MODELS: Model[] = [
   { id: "deepseek-chat", label: "DeepSeek Chat", description: "Everyday school requests" },
   { id: "deepseek-reasoner", label: "DeepSeek Reasoner", description: "Longer reasoning tasks" },
 ];
+/** Save the model the owner picked as the one every account answers with. */
+async function shareSchoolModel(input: { model: string; label?: string; url?: string; key?: string; effort?: string }) {
+  try {
+    const response = await fetch("/api/assistant", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "share_model", model: input.model, label: input.label, provider_url: input.url || "", provider_key: input.key || "", effort: input.effort || "" }),
+    });
+    return await response.json().catch(() => null) as { ok?: boolean; has_key?: boolean } | null;
+  } catch {
+    return null;
+  }
+}
 /** Provider errors arrive as raw JSON; keep the one sentence the provider sent. */
 function saidText(raw: unknown) {
   const text = String(raw || "").trim();
@@ -64,6 +79,7 @@ const ERRORS: Record<string, string> = {
   ASSISTANT_MODEL_TIMEOUT: "The model took too long to answer. Try again.",
   ASSISTANT_MODEL_UNREACHABLE: "The provider could not be reached from the school server.",
   ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "Add a model API key in Models.",
+  ASSISTANT_MODEL_QUOTA: "This model's credit has run out. Top up that key or switch to another model.",
   ASSISTANT_MODEL_REQUEST_FAILED: "The model could not answer. Check the model settings in Models.",
   ASSISTANT_PROVIDER_URL_INVALID: "The endpoint address is not a valid https chat-completions address.",
   ASSISTANT_ADMIN_REQUIRED: "Model settings are available to the developer account only.",
@@ -319,6 +335,16 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         const chatKey = `wts-assistant-chats:${personId}`;
         setStoredKey(settingsKey);
         const loaded = readStored(settingsKey, value as AssistantConfig);
+        // A proprietor answers through the model the owner set for the school,
+        // so no key is needed on this phone.
+        const sharedSchool = (value as AssistantConfig).shared_model;
+        if (!value.is_owner && sharedSchool?.has_key && sharedSchool.model) {
+          loaded.models = sanitiseModels([{ id: sharedSchool.model, label: sharedSchool.label || sharedSchool.model, description: "Used by every account", url: sharedSchool.url || "", providerId: providerOf(sharedSchool.url || "") }], loaded.models);
+          loaded.defaultModel = sharedSchool.model;
+          loaded.providerUrl = sharedSchool.url || loaded.providerUrl;
+          loaded.providerId = providerOf(loaded.providerUrl);
+          loaded.providerKey = "";
+        }
         const shared = (value as { usage?: { percent?: number; cost?: number; days?: number; until?: number } }).usage;
         if (shared && typeof shared === "object") {
           if (typeof shared.percent === "number") loaded.usagePercent = shared.percent;
@@ -327,6 +353,17 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           if (typeof shared.until === "number") loaded.usageUntil = shared.until;
         }
         setSettings(loaded);
+        // The owner's working model becomes the school's model, so the other
+        // account uses it too. Only a key saved on this device is shared.
+        if (value.is_owner && loaded.providerKey) {
+          void shareSchoolModel({
+            model: loaded.defaultModel,
+            label: loaded.models.find((item) => item.id === loaded.defaultModel)?.label,
+            url: loaded.providerUrl,
+            key: loaded.providerKey,
+            effort: loaded.effort,
+          });
+        }
         try { setTestMode(localStorage.getItem(`wts-assistant-test:${personId}`) === "on"); } catch { setTestMode(false); }
         try {
           const wanted = localStorage.getItem(`wts-assistant-notify:${personId}`);
@@ -849,6 +886,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     setSavedFlash(true); window.setTimeout(() => setSavedFlash(false), 1600);
   }
 
+  /** The owner's pick becomes the school's model, so every account answers with it. */
+  function publishModel(model: Model, url: string, key: string, effort: Effort) {
+    if (!config?.is_owner || !key) return;
+    shareSchoolModel({ model: model.id, label: model.label, url, key, effort }).then((value) => {
+      if (value?.ok) setConfig((current) => current ? { ...current, shared_model: { model: model.id, label: model.label, url, has_key: value.has_key !== false } } : current);
+    });
+  }
+
   function saveModel() {
     const id = form.id.trim() || settings.defaultModel;
     if (!id) { setTest({ state: "fail", message: "Enter the model ID from the provider." }); return; }
@@ -859,6 +904,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     const stored = key || keyFor(form.provider);
     if (!stored && !config?.configured) { setTest({ state: "fail", message: "Paste the API key for this provider." }); return; }
     setSettings((current) => ({ ...current, models: next, defaultModel: id, providerUrl: url, providerKey: stored, keys: stored ? { ...current.keys, [form.provider]: stored } : current.keys, providerId: form.provider, effort: form.effort }));
+    publishModel({ id, label, url, providerId: form.provider }, url, stored, form.effort);
     setSavedFlash(true); window.setTimeout(() => setSavedFlash(false), 1600);
     setTest({ state: "idle", message: "" });
   }
@@ -979,6 +1025,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     // No key for that provider means the school server's own key is used.
     const key = keyFor(providerId);
     setSettings((current) => ({ ...current, defaultModel: model.id, providerId, providerUrl: url, providerKey: key }));
+    publishModel(model, url, key, settings.effort);
     setForm((current) => ({ ...current, id: model.id, provider: providerId, url, key: "" }));
     setSavedFlash(true); window.setTimeout(() => setSavedFlash(false), 1600);
   }
@@ -1904,7 +1951,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       </div>
       <div className="assistantCard">
         <h2>Your models</h2>
-        <p>Every answer comes through the model with the green dot. Tap a dot to switch, or test a model first.</p>
+        <p>{config.is_owner ? "Every answer comes through the model with the green dot. The model you pick is used by every account, including the proprietor's." : "Every answer comes through the model with the green dot."}</p>
         <div className="assistantModelList">
           {settings.models.map((model) => {
             const state = probe[model.id];
@@ -1913,13 +1960,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
               <button type="button" className={`assistantModelRadio${current ? " on" : ""}`} aria-label={`Use ${model.label}`} onClick={() => useModel(model)} disabled={current}/>
               <div className="assistantModelBody">
                 <b>{model.label}</b>
-                <small>{model.id}{state === "works" ? " · answered" : state === "busy" ? " · busy, try again" : state === "failed" ? " · failed" : ""}</small>
+                <small>{model.id}{state === "works" ? " · answered" : state === "busy" ? " · busy, try again" : state === "failed" ? " · failed" : ""}{config.shared_model?.model === model.id ? " · used by every account" : ""}</small>
               </div>
               {config.is_owner && <button type="button" className="assistantModelTest" onClick={() => testModel(model)} disabled={state === "testing"}>{state === "testing" ? "…" : "Test"}</button>}
               {config.is_owner && settings.models.length > 1 && <button type="button" className="assistantRemove" onClick={() => removeModel(model.id)}>Remove</button>}
             </div>;
           })}
         </div>
+        {config.is_owner && config.shared_model && config.shared_model.has_key === false && <p>The model name is saved for every account, but no key is saved yet. Add a key below and pick the model again.</p>}
         {!settings.models.length && <p className="assistantTest fail">No model saved yet. Add one below.</p>}
       </div>
 
