@@ -93,7 +93,7 @@ type Stored = {
 
 const PROVIDERS = [
   { id: "yeta", label: "Yeta", url: "https://platform.yeta.ai/v1" },
-  { id: "xingchiapi", label: "Xingchiapi", url: "https://api.xingchiapi.com" },
+  { id: "xingchiapi", label: "Xingchiapi", url: "https://api.xingchiapi.com/v1/responses" },
   { id: "deepseek", label: "DeepSeek", url: "https://api.deepseek.com" },
   { id: "openai", label: "OpenAI", url: "https://api.openai.com/v1" },
   { id: "gemini", label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },

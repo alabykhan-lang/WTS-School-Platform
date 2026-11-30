@@ -2016,7 +2016,13 @@ export async function listModels(settings: ModelSettings): Promise<Response> {
   }
 }
 
-export type ToolCall = { id: string; name: string; args: string };
+/**
+ * A tool call the model asked for. `extra` keeps the provider's own fields on
+ * that call — Gemini 3 puts a `thought_signature` in
+ * `extra_content.google`, and rejects the next request if the call is sent back
+ * without it. Only Gemini sends it; every other provider leaves it undefined.
+ */
+export type ToolCall = { id: string; name: string; args: string; extra?: Record<string, unknown> };
 export type Style = "chat" | "responses";
 export type HistoryItem =
   | { role: "system" | "user"; content: string }
@@ -2031,7 +2037,7 @@ export function chatBody(history: HistoryItem[], noTools = false) {
         return {
           role: "assistant",
           content: item.text || null,
-          ...(item.calls.length ? { tool_calls: item.calls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.args } })) } : {}),
+          ...(item.calls.length ? { tool_calls: item.calls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.args }, ...(call.extra ? { extra_content: call.extra } : {}) })) } : {}),
         };
       }
       if (item.role === "tool") return { role: "tool", tool_call_id: item.callId, content: item.content };
@@ -2074,7 +2080,8 @@ export function readTurn(style: Style, payload: Record<string, unknown>): Turn {
       calls: calls.map((call) => {
         const item = call as Record<string, unknown>;
         const fn = item.function as Record<string, unknown>;
-        return { id: String(item.id || ""), name: String(fn?.name || ""), args: String(fn?.arguments || "{}") };
+        const extra = item.extra_content && typeof item.extra_content === "object" ? item.extra_content as Record<string, unknown> : undefined;
+        return { id: String(item.id || ""), name: String(fn?.name || ""), args: String(fn?.arguments || "{}"), ...(extra ? { extra } : {}) };
       }),
       usage: payload.usage || null,
     };
