@@ -555,7 +555,9 @@ export function cleanUsage(raw: unknown): Usage | null {
   };
 }
 
-const TICK_SECRET = process.env.ASSISTANT_TICK_SECRET || "d8cc2c8593d68c70b047a9a2f14c7e9e859bed1cb7868e38";
+// The server-only secret must come from the deployment environment. Never ship
+// a fallback value: the shared provider key is protected by this secret.
+const TICK_SECRET = process.env.ASSISTANT_TICK_SECRET || "";
 
 /**
  * The model the developer picked for the whole school. Its key stays on the
