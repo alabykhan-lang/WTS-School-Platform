@@ -555,6 +555,8 @@ export function cleanUsage(raw: unknown): Usage | null {
   };
 }
 
+const TICK_SECRET = process.env.ASSISTANT_TICK_SECRET || "d8cc2c8593d68c70b047a9a2f14c7e9e859bed1cb7868e38";
+
 /**
  * The model the developer picked for the whole school. Its key stays on the
  * server, so the proprietor's account answers through the same model without
@@ -562,7 +564,10 @@ export function cleanUsage(raw: unknown): Usage | null {
  */
 export async function readSchoolModel(withKey = false): Promise<Record<string, unknown> | null> {
   try {
-    const value = await callPrivilegedRpc<Record<string, unknown> | null>("school_assistant_model_read", { p_with_key: withKey });
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>("school_assistant_model_read", {
+      p_with_key: withKey,
+      p_secret: withKey ? TICK_SECRET : null,
+    });
     return value && typeof value === "object" ? value : null;
   } catch {
     return null;
@@ -607,13 +612,16 @@ export async function saveSchoolModel(current: CurrentSession, body: Record<stri
     p_key: key,
     p_effort: effort,
     p_by: by,
+    p_secret: TICK_SECRET,
   });
   return saved && typeof saved === "object" ? saved : { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
 }
 
 export async function clearSchoolModel() {
   try {
-    const cleared = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_clear", {});
+    const cleared = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_clear", {
+      p_secret: TICK_SECRET,
+    });
     return cleared && typeof cleared === "object" ? cleared : { ok: true };
   } catch {
     return { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };

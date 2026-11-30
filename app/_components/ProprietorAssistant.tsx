@@ -127,6 +127,18 @@ function providerOf(url: string) {
   return match ? match.id : "other";
 }
 
+function inferProvider(modelId: string, url?: string): { providerId: string; url: string } {
+  if (url) {
+    const match = PROVIDERS.find((p) => p.url && url.startsWith(p.url));
+    if (match) return { providerId: match.id, url };
+  }
+  const id = modelId.toLowerCase();
+  if (id.includes("gemini")) return { providerId: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" };
+  if (id.includes("gpt-6.1") || id.includes("sol") || id.includes("xingchi")) return { providerId: "xingchiapi", url: "https://api.xingchiapi.com/v1/responses" };
+  if (id.includes("deepseek")) return { providerId: "yeta", url: "https://platform.yeta.ai/v1" };
+  return { providerId: "other", url: url || DEFAULT_URL };
+}
+
 function sanitiseModels(value: unknown, fallback: Model[]): Model[] {
   const list = Array.isArray(value) ? value : [];
   const clean = list
@@ -177,11 +189,14 @@ function readStored(key: string, config: AssistantConfig): Stored {
     const saved = JSON.parse(localStorage.getItem(key) || "null") as Partial<Stored> | null;
     if (!saved) return fallback;
     // Older entries had no route of their own; pin them to the route they were saved under.
-    const models = sanitiseModels(saved.models, fallback.models).map((model) => ({
-      ...model,
-      url: model.url || saved.providerUrl || fallback.providerUrl,
-      providerId: model.providerId || saved.providerId || fallback.providerId,
-    }));
+    const models = sanitiseModels(saved.models, fallback.models).map((model) => {
+      const inferred = inferProvider(model.id, model.url);
+      return {
+        ...model,
+        url: model.url || inferred.url || saved.providerUrl || fallback.providerUrl,
+        providerId: model.providerId || inferred.providerId || saved.providerId || fallback.providerId,
+      };
+    });
     const defaultModel = models.some((model) => model.id === saved.defaultModel) ? String(saved.defaultModel) : models[0].id;
     return {
       models,
@@ -354,14 +369,23 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         }
         setSettings(loaded);
         // The owner's working model becomes the school's model, so the other
-        // account uses it too. Only a key saved on this device is shared.
-        if (value.is_owner && loaded.providerKey) {
+        // account uses it too.
+        if (value.is_owner) {
+          const activeModel = loaded.models.find((item) => item.id === loaded.defaultModel);
+          const activeInferred = inferProvider(loaded.defaultModel, activeModel?.url || loaded.providerUrl);
+          const activeProvider = activeModel?.providerId || activeInferred.providerId;
+          const activeUrl = activeModel?.url || activeInferred.url;
+          const activeKey = loaded.keys?.[activeProvider] || (loaded.providerId === activeProvider ? loaded.providerKey : "") || loaded.providerKey;
           void shareSchoolModel({
             model: loaded.defaultModel,
-            label: loaded.models.find((item) => item.id === loaded.defaultModel)?.label,
-            url: loaded.providerUrl,
-            key: loaded.providerKey,
+            label: activeModel?.label || loaded.defaultModel,
+            url: activeUrl,
+            key: activeKey,
             effort: loaded.effort,
+          }).then((res) => {
+            if (res?.ok) {
+              setConfig((cur) => cur ? { ...cur, shared_model: { model: loaded.defaultModel, label: activeModel?.label || loaded.defaultModel, url: activeUrl, has_key: res.has_key !== false } } : cur);
+            }
           });
         }
         try { setTestMode(localStorage.getItem(`wts-assistant-test:${personId}`) === "on"); } catch { setTestMode(false); }
@@ -888,7 +912,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   /** The owner's pick becomes the school's model, so every account answers with it. */
   function publishModel(model: Model, url: string, key: string, effort: Effort) {
-    if (!config?.is_owner || !key) return;
+    if (!config?.is_owner) return;
     shareSchoolModel({ model: model.id, label: model.label, url, key, effort }).then((value) => {
       if (value?.ok) setConfig((current) => current ? { ...current, shared_model: { model: model.id, label: model.label, url, has_key: value.has_key !== false } } : current);
     });
@@ -1003,9 +1027,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   async function testModel(model: Model) {
     const id = model.id;
-    const providerId = model.providerId || settings.providerId;
+    const inferred = inferProvider(model.id, model.url);
+    const providerId = model.providerId || inferred.providerId;
     const key = (form.id === id ? form.key.trim() : "") || keyFor(providerId);
-    const url = model.url || settings.providerUrl || DEFAULT_URL;
+    const url = model.url || inferred.url || settings.providerUrl || DEFAULT_URL;
     if (!key) { setTest({ state: "fail", message: "Paste the API key first." }); return; }
     setProbe((current) => ({ ...current, [id]: "testing" }));
     try {
@@ -1020,12 +1045,13 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   }
 
   function useModel(model: Model) {
-    const providerId = model.providerId || settings.providerId;
-    const url = model.url || settings.providerUrl;
+    const inferred = inferProvider(model.id, model.url);
+    const providerId = model.providerId || inferred.providerId;
+    const url = model.url || inferred.url;
     // No key for that provider means the school server's own key is used.
     const key = keyFor(providerId);
     setSettings((current) => ({ ...current, defaultModel: model.id, providerId, providerUrl: url, providerKey: key }));
-    publishModel(model, url, key, settings.effort);
+    publishModel({ ...model, providerId, url }, url, key, settings.effort);
     setForm((current) => ({ ...current, id: model.id, provider: providerId, url, key: "" }));
     setSavedFlash(true); window.setTimeout(() => setSavedFlash(false), 1600);
   }
