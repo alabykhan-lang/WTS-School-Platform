@@ -20,10 +20,11 @@ const rules: { heading: string; body: string[] }[] = [
   {
     heading: "Ranking",
     body: [
-      "A learner's subject percentage is their recorded marks divided by the maximum for the parts that were recorded. With CA1 5 and CA2 5 recorded, that is 10 out of 20, so 50%.",
-      "A learner's overall figure is the average of their subject percentages across the subjects analysed, highest first. It is shown to one decimal place.",
+      "Learners are ranked by the total of their recorded subject totals, highest first. A subject total is CA1 + CA2 + CA3 (capped at 30) plus the exam, following the Results Portal.",
+      "The percentage is the learner's total divided by the class maximum marks recorded so far: 100 for each real subject with an exam recorded in the class, and 30 for each subject without an exam recorded. It is shown to one decimal place.",
+      "When a proprietor asks for one part alone, the list uses the sum of marks on that part across subjects, without averaging percentages.",
       "A learner joins the ranking as soon as one mark is recorded on the chosen basis in one subject. There is no need to wait for the exam.",
-      "Learners level on the same figure share the position, and every one of them is listed. A top or weakest list never drops a tie.",
+      "Learners with the same total share the position, and every one of them is listed. A top or weakest list never drops a tie. The list shows rank, percentage and total marks, for example: 1st 89% (1123).",
     ],
   },
   {
@@ -31,7 +32,7 @@ const rules: { heading: string; body: string[] }[] = [
     body: [
       "Recorded marks are never treated as a fault or as missing work. The answer uses what is on file and says how much of the exam is in.",
       "\"Current\" means every mark recorded so far. Naming a part (CA1, the test, the exam) narrows the basis to that part alone.",
-      "A learner with no mark on the basis has no total that can pass, so the class is the rate's denominator and those learners are named. A percentage is always a share of the marks actually recorded.",
+      "A learner with no mark on the basis has no total that can pass, so the class is the rate's denominator and those learners are named. A ranking percentage uses the class maximum marks recorded so far.",
     ],
   },
   {

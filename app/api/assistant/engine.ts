@@ -741,7 +741,7 @@ export const tools = [
   { type: "function", function: { name: "student_record", description: "Read one student's complete record by id, including guardian contacts.", parameters: { type: "object", required: ["studentId"], properties: { studentId: { type: "string" } } } } },
   { type: "function", function: { name: "staff_directory", description: "Read the staff directory and active assignments.", parameters: { type: "object", properties: { search: { type: "string" } } } } },
   { type: "function", function: { name: "results_read", description: "Read information available to the signed-in proprietor in the Results Portal. Use for results, marks, subject lists, publication, traits, remarks, fees, class rosters, and report-card context. The portal applies the account's permissions and class scope. For class performance, pass/fail, coverage, averages, or rankings, use class_analysis so the complete class is read and summarized in one call.", parameters: { type: "object", required: ["resource"], properties: { resource: { type: "string", enum: ["classes", "fees", "published_subjects", "remarks", "result_summary", "scores", "students", "subjects", "traits"] }, classKey: { type: "string" }, studentId: { type: "string" }, subjectIndex: { type: "integer" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
-  { type: "function", function: { name: "class_analysis", description: "One call gives a complete class analysis from the Results Portal: coverage, per-subject pass/fail rates, per-subject top performers, and the overall top and bottom order. It reads the whole class once and does the arithmetic on the server. Use it for every class performance question and call it only once per class. Omit classKey to compare every class on its average and pass rate in this one call. basis defaults to current, which uses every mark recorded so far and compares percentages so a learner whose exam is not entered yet still ranks; name a basis only when the proprietor asks to grade on that part alone. Pass subject only for exactly one subject; topN changes how many leaders are returned; includeMissing names learners with nothing on the chosen basis, and for a whole-school call it also gives learnersWithNoExamMarkAtAll and per-class examGapsBySubject; breakdown true adds a simple per-subject breakdown (bands, component averages, strongest and weakest) for every subject in this one call, so use it alone for 'break it down'; add subject only for one named subject, which also returns the full table. list true returns the whole score sheet in the same call, for requests to list every score. source true adds sourceTable, the exact marks behind every ranked learner, for 'show me the source table' or a spot check.", parameters: { type: "object", properties: { classKey: { type: "string", description: "The class to analyse. Leave it out for a whole-school comparison" }, basis: { type: "string", enum: ["current", "ca", "ca1", "ca2", "ca3", "exam"], description: "current = every recorded mark (default); ca = all continuous assessment; ca1, ca2, ca3 = that single CA; exam = exam only" }, subject: { type: "string", description: "Subject name or stored index, for one subject only" }, topN: { type: "integer" }, classes: { type: "array", items: { type: "string" }, description: "Class labels to compare, when the question names them; leave out for the whole school" }, coverage: { type: "boolean", description: "Order the comparison by how much of the exam is in rather than by average" }, includeMissing: { type: "boolean" }, breakdown: { type: "boolean", description: "Add the simple breakdown for every subject at once. With a single subject named, also return that subject's full table" }, list: { type: "boolean", description: "Return every learner's marks for every subject analysed, as the whole score sheet" }, source: { type: "boolean", description: "Add sourceTable: the exact recorded marks, percent and total behind each ranked learner, so a figure can be checked" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
+  { type: "function", function: { name: "class_analysis", description: "One call gives a complete class analysis from the Results Portal: coverage, per-subject pass/fail rates, per-subject top performers, and the overall top and bottom order. It reads the whole class once and does the arithmetic on the server. Use it for every class performance question and call it only once per class. Omit classKey to compare every class on its average and pass rate in this one call. Basis defaults to current: rank learners by the sum of their recorded subject totals, highest first; the percentage is the total divided by the class maximum marks recorded so far (100 for each subject with an exam recorded in the class, otherwise 30). Name a basis only when the proprietor asks to rank on that part alone. Pass subject only for exactly one subject; topN changes how many leaders are returned; includeMissing names learners with nothing on the chosen basis, and for a whole-school call it also gives learnersWithNoExamMarkAtAll and per-class examGapsBySubject; breakdown true adds a simple per-subject breakdown (bands, component averages, strongest and weakest) for every subject in this one call, so use it alone for 'break it down'; add subject only for one named subject, which also returns the full table. list true returns the whole score sheet in the same call, for requests to list every score. source true adds sourceTable, the exact marks behind every ranked learner, for 'show me the source table' or a spot check.", parameters: { type: "object", properties: { classKey: { type: "string", description: "The class to analyse. Leave it out for a whole-school comparison" }, basis: { type: "string", enum: ["current", "ca", "ca1", "ca2", "ca3", "exam"], description: "current = every recorded mark (default); ca = all continuous assessment; ca1, ca2, ca3 = that single CA; exam = exam only" }, subject: { type: "string", description: "Subject name or stored index, for one subject only" }, topN: { type: "integer" }, classes: { type: "array", items: { type: "string" }, description: "Class labels to compare, when the question names them; leave out for the whole school" }, coverage: { type: "boolean", description: "Order the comparison by how much of the exam is in rather than by average" }, includeMissing: { type: "boolean" }, breakdown: { type: "boolean", description: "Add the simple breakdown for every subject at once. With a single subject named, also returns that subject's full table" }, list: { type: "boolean", description: "Return every learner's marks for every subject analysed, as the whole score sheet" }, source: { type: "boolean", description: "Add sourceTable: the exact marks, percent and total behind every ranked learner, so a figure can be checked" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
   { type: "function", function: { name: "results_history", description: "Read earlier sessions and closed terms in the Results Portal, read-only. Every archived or closed term and every past session is readable, the same as the live one. Use resource contexts first when you need the real list of past sessions and terms; use resource enrollments with studentId for the class a learner was in each session, so a comparison follows the learner across classes; then use resource scores (or traits, remarks, fees) with studentId, academicSession and term and the class comes from the learner's enrollment, or pass classKey too. Use resource students or graduates for a past session roster.", parameters: { type: "object", required: [], properties: { resource: { type: "string", enum: ["contexts", "enrollments", "scores", "traits", "remarks", "fees", "subjects", "students", "graduates"], description: "contexts = the past sessions and terms; enrollments = a learner's class per session; the rest read that record for one session and term" }, classKey: { type: "string" }, studentId: { type: "string" }, term: { type: "string" }, academicSession: { type: "string" } } } } },
   {
     type: "function",
@@ -784,7 +784,7 @@ CLASS AND RESULT ANALYSIS
 - A term fills up bit by bit: CA, then tests, then exam one subject after another. That is normal, never a fault to report.
 - "Current" means every mark recorded so far, CA and any exam already entered. Leave basis at current and score all of it. Only when the proprietor says exam alone, test alone, first CA alone, second CA or third CA alone do you pass that basis and grade on that part only.
 - Pass and fail always use the portal's own grading and nothing else: a learner's total out of 100 (CA1 + CA2 + CA3 + exam) at or above the pass mark. class_analysis returns that mark as passMark and the rule as passRuleLine. Put passRuleLine in every answer that carries a pass or fail figure, word for word, before the rate. State it in every answer with a pass or fail figure, so the formula is on the page. Never mix an exam-only rate with a total rate, and never use a rate the tool did not return.
-- When the question is about the exam, quote the exam score itself from rankedMark, not the total. The same holds for any named part: quote the score for that part, and let the total sit beside it if it helps. A top or weakest list always quotes the ranked score and names every learner on it; if five share second place, all five are listed. Put the figure in brackets after every name, including the last one in the list.
+- When the question is about the exam or another named part, quote the score for that part from rankedMark. For a current-basis ranking, give each learner's rank, percentage of the class maximum marks recorded so far, and total marks in this format: `1st 89% (1123)`. Keep tied totals at the same rank and include everyone tied at the cutoff. Put each figure after the learner's name.
 - Every rate names the class, session, term, roster size and its denominator. The denominator is the whole class (passDenominator): say "40 of 64 passed", not "40 of 62". A learner with no mark on the basis counts as not passing and is named in passRateNote; give that note in the same breath as the rate. Never headline passRateOfMarked when passRate differs.
 - State the range with any average. On a named part (exam, one CA) give it in that part's raw marks, e.g. "from 14 to 67", using basisLowestMark and basisHighestMark (examLowest and examHighest for the exam). Use percentLowest to percentHighest only on the mixed current basis.
 - Marks are out of 10 for each CA and out of 70 for the exam; quote the maximum with any average and never invent one.
@@ -798,7 +798,7 @@ CLASS AND RESULT ANALYSIS
 - When the proprietor asks for the list of scores, every score, or the whole sheet, call class_analysis ONCE with list true, and add subject only for one named subject. scoreSheet.roster holds the names; each row's i is its position in that list. Print a table per subject with every row, blank marks as a dash, and do not call again per subject.
 - one whole-class call already returns every subject with its own marks, rates and leaders, plus the overall order. Do not call it again once per subject. Pass subject only when the proprietor asks about exactly one subject, and topN only to change how many leaders are shown.
 - "Show me the source table", "where does that come from" or any spot check: call class_analysis once with source true and print only the rows behind the figure in question, as a table in sourceTableColumns order with the Percent column and its % sign.
-- If asked how a figure or a ranking is worked out, answer in one plain sentence — the pass mark, or the percentage of recorded marks. The page /assistant/method holds the same rule if they want it written out.
+- A current-basis ranking orders the sum of each learner's recorded subject totals, highest first. Its percentage is that total divided by the class maximum marks recorded so far: 100 for each subject with an exam mark in the class, otherwise 30. Ties on total share a rank. If asked how a ranking is worked out, say this in one plain sentence. The page /assistant/method holds the same rule if they want it written out.
 - Use results_read for a single record, one pupil's marks, traits, remarks or fees, and never for whole-class statistics.
 - Earlier sessions and closed terms are readable read-only, exactly like the live one. "Since last session", "over the years", "compare with 1st term", "last term" and every historical comparison go through results_history, never a guess and never "it did not come back".
 - A learner moves up a class each session, so a comparison follows the learner, not today's class: call results_history with studentId and resource enrollments to get their class per session, then resource scores with that academicSession, the term and the same studentId. The class comes from the enrollment.
@@ -1136,9 +1136,14 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
   const passMark = passMarks.length ? Math.min(...passMarks) : 40;
   const didPass = (total: number) => total >= passMark;
   /** The same list, extended past the cut while the score is tied. */
-  const withTies = <T extends { percent: number | null }>(list: T[], size: number) => {
+  const withTies = <T extends { percent: number | null; rankingScore?: number | null }>(list: T[], size: number) => {
     const kept = list.slice(0, size);
-    while (kept.length < list.length && Number(list[kept.length].percent) === Number(kept[kept.length - 1]?.percent)) kept.push(list[kept.length]);
+    const ties = (left: T | undefined, right: T | undefined) => left && right && (
+      left.rankingScore !== undefined && right.rankingScore !== undefined
+        ? left.rankingScore === right.rankingScore
+        : Number(left.percent) === Number(right.percent)
+    );
+    while (kept.length < list.length && ties(list[kept.length], kept[kept.length - 1])) kept.push(list[kept.length]);
     return kept;
   };
   const subjectIndexes = [...subjectNames.keys()].sort((a, b) => a - b);
@@ -1207,6 +1212,29 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
     if (!possible) return null;
     return Math.round(scored * 1000 / possible) / 10;
   };
+  const classExamSubjects = new Set(rawScores
+    .filter((row) => markOf(row, "exam") !== null)
+    .map((row) => Number(row.subject_index)));
+  const classFieldSubjects = new Map<string, Set<number>>();
+  for (const field of basis.fields) {
+    classFieldSubjects.set(field, new Set(rawScores
+      .filter((row) => markOf(row, field) !== null)
+      .map((row) => Number(row.subject_index))));
+  }
+  const rankingScoreOf = (row: Record<string, unknown>) => basisKey === "current" || basisKey === "all"
+    ? (totalOf(row) === "" ? null : Number(totalOf(row)))
+    : basis.fields.reduce<number | null>((sum, field) => {
+      const mark = markOf(row, field);
+      return mark === null ? sum : (sum ?? 0) + mark;
+    }, null);
+  const rankingMaximumForSubject = (index: number) => basisKey === "current" || basisKey === "all"
+    ? (classExamSubjects.has(index) ? 100 : 30)
+    : basis.fields.reduce((sum, field) => sum + (classFieldSubjects.get(field)?.has(index) ? MAX_MARK[field] : 0), 0);
+  const rankingPercentOf = (row: Record<string, unknown>, index: number) => {
+    const score = rankingScoreOf(row);
+    const maximum = rankingMaximumForSubject(index);
+    return score === null || maximum <= 0 ? null : Math.round(score * 1000 / maximum) / 10;
+  };
 
   /** One learner's row per subject, de-duplicated to the best attempt. */
   const rowsForSubject = (index: number) => {
@@ -1258,6 +1286,8 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
       row,
       total: totalOf(row),
       percent: percentOf(row),
+      rankingScore: rankingScoreOf(row),
+      rankingPercent: rankingPercentOf(row, index),
       exam: markOf(row, "exam"),
     }));
     // A learner counts once any mark on the chosen basis is there.
@@ -1271,13 +1301,18 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
       .filter((student) => !marked.some((entry) => entry.studentId === String(student.id)))
       .map((student) => String(student.name || "Student"))
       .sort();
-    const ranked = marked.slice().sort((a, b) => Number(b.percent) - Number(a.percent) || a.name.localeCompare(b.name));
+    const ranked = marked.slice().sort((a, b) => Number(b.rankingPercent) - Number(a.rankingPercent) || a.name.localeCompare(b.name));
+    const rankByStudent = new Map<string, number>(ranked.map((entry, position): [string, number] => [
+      entry.studentId,
+      position > 0 && Number(entry.rankingScore) === Number(ranked[position - 1].rankingScore) ? position : position + 1,
+    ]));
     const rankedRow = (entry: typeof ranked[number]) => {
       const marks: Record<string, number | null> = {};
       for (const field of basis.fields) marks[field] = markOf(entry.row, field);
       return {
         name: entry.name,
-        percent: Number(entry.percent),
+        rank: rankByStudent.get(entry.studentId) || 1,
+        percent: Number(entry.rankingPercent),
         marks,
         rankedMark: basis.fields.length === 1 ? marks[basis.fields[0]] : null,
         total: entry.total === "" ? null : Number(entry.total),
@@ -1287,8 +1322,10 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
       };
     };
     const show = chosenIndexes.length === 1 ? topN : Math.min(topN, 3);
-    const leaders = withTies(ranked, show).map(rankedRow);
-    const weakest = ranked.slice().reverse().length ? withTies(ranked.slice().reverse(), show).map(rankedRow) : [];
+    const rankedLeaders = withTies(ranked, show);
+    const leaders = rankedLeaders.map(rankedRow);
+    const rankedWeakest = withTies(ranked.slice().reverse(), show);
+    const weakest = rankedWeakest.map(rankedRow);
     const missingNames = missingWanted
       ? students.filter((student) => !marked.some((entry) => entry.studentId === String(student.id))).map((student) => String(student.name || "Student")).sort()
       : undefined;
@@ -1352,8 +1389,12 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
     const ranked = rowsForSubject(index).map((entry) => ({
       name: entry.name,
       percent: entry.percent as number,
+      rankingPercent: entry.rankingPercent as number,
+      rankingScore: entry.rankingScore as number,
+      total: entry.total === "" ? null : Number(entry.total),
       marks: basis.fields.map((field) => markOf(entry.row, field)),
-    })).sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name));
+    })).sort((a, b) => b.rankingScore - a.rankingScore || a.name.localeCompare(b.name));
+    const rankByPosition = ranked.map((entry, position) => position > 0 && entry.rankingScore === ranked[position - 1].rankingScore ? position : position + 1);
     const bandRows = gradeScale.map((row) => ({
       grade: String(row.g || row.grade || ""),
       remark: String(row.r || row.remark || ""),
@@ -1366,15 +1407,15 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
       if (band) band.count += 1;
       const marks: Record<string, number | null> = {};
       basis.fields.forEach((field, fieldIndex) => { marks[field] = entry.marks[fieldIndex]; });
-      return { position: position + 1, name: entry.name, percent: entry.percent, grade: band?.grade || "", remark: band?.remark || "", ...marks };
+      return { position: rankByPosition[position], rank: rankByPosition[position], name: entry.name, percent: entry.rankingPercent, total: entry.total, grade: band?.grade || "", remark: band?.remark || "", ...marks };
     });
     const componentAverages: Record<string, { mean: number | null; max: number }> = {};
     for (const field of basis.fields) {
       const values = table.map((row) => row[field] as number | null).filter((value): value is number => value !== null);
       componentAverages[field] = { mean: values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) * 10 / values.length) / 10 : null, max: MAX_MARK[field] };
     }
-    const percentages = table.map((row) => Number(row.percent));
-    const side = (rows: Record<string, unknown>[]) => rows.map((row) => ({ name: row.name, percent: row.percent, grade: row.grade }));
+    const percentages = ranked.map((entry) => entry.percent);
+    const side = (rows: Record<string, unknown>[]) => rows.map((row) => ({ name: row.name, rank: row.rank, percent: row.percent, total: row.total, grade: row.grade }));
     return {
       subject: subjectNames.get(index) || `Subject ${index}`,
       index,
@@ -1439,32 +1480,37 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
     };
   }
 
-  // Overall position across every subject analysed, from the same single read.
-  // Each learner is averaged on the subjects where they have the chosen marks.
-  const perStudent = new Map<string, { name: string; percentSum: number; totalMarks: number; subjects: number; examSubjects: number }>();
-  for (const row of rawScores) {
-    const studentId = String(row.student_id || "");
-    if (!studentId || !studentNames.has(studentId)) continue;
-    if (!chosenIndexes.includes(Number(row.subject_index))) continue;
-    const percent = percentOf(row);
-    if (percent === null) continue;
-    const entry = perStudent.get(studentId) || { name: studentNames.get(studentId) || "Student", percentSum: 0, totalMarks: 0, subjects: 0, examSubjects: 0 };
-    entry.percentSum += percent;
-    entry.totalMarks += Number(totalOf(row)) || 0;
-    entry.subjects += 1;
-    if (markOf(row, "exam") !== null) entry.examSubjects += 1;
-    perStudent.set(studentId, entry);
+  // Keep the existing average for class-level rate figures, but rank learners
+  // by their summed marks against one class-wide maximum.
+  const perStudent = new Map<string, { name: string; percentSum: number; percentCount: number; rankingScore: number; totalMarks: number; subjects: number; examSubjects: number }>();
+  const rankingMaximum = chosenIndexes.reduce((sum, index) => sum + rankingMaximumForSubject(index), 0);
+  for (const index of chosenIndexes) {
+    for (const entry of rowsForSubject(index)) {
+      const score = rankingScoreOf(entry.row);
+      const rankingPercent = rankingPercentOf(entry.row, index);
+      if (score === null || rankingPercent === null) continue;
+      const current = perStudent.get(entry.studentId) || { name: entry.name, percentSum: 0, percentCount: 0, rankingScore: 0, totalMarks: 0, subjects: 0, examSubjects: 0 };
+      current.percentSum += Number(entry.percent) || 0;
+      current.percentCount += 1;
+      current.rankingScore += score;
+      current.totalMarks += Number(entry.total) || 0;
+      current.subjects += 1;
+      if (entry.exam !== null) current.examSubjects += 1;
+      perStudent.set(entry.studentId, current);
+    }
   }
   const ordered = [...perStudent.values()]
     .filter((entry) => entry.subjects > 0)
     .map((entry) => ({
       name: entry.name,
-      averagePercent: Math.round(entry.percentSum * 10 / entry.subjects) / 10,
+      averagePercent: entry.percentCount ? Math.round(entry.percentSum * 10 / entry.percentCount) / 10 : 0,
+      percent: rankingMaximum ? Math.round(entry.rankingScore * 1000 / rankingMaximum) / 10 : 0,
+      rankingScore: entry.rankingScore,
       totalMarks: entry.totalMarks,
       subjects: entry.subjects,
       subjectsWithExam: entry.examSubjects,
     }))
-    .sort((a, b) => b.averagePercent - a.averagePercent || b.totalMarks - a.totalMarks || a.name.localeCompare(b.name));
+    .sort((a, b) => b.rankingScore - a.rankingScore || a.name.localeCompare(b.name));
 
   const classAveragePercent = ordered.length
     ? Math.round(ordered.reduce((sum, entry) => sum + entry.averagePercent, 0) * 10 / ordered.length) / 10
@@ -1473,9 +1519,15 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
   const actualExamEntries = subjects.reduce((sum, subject) => sum + subject.studentsWithExam, 0);
   const gradedCount = subjects.reduce((sum, subject) => sum + subject.gradedOnBasis, 0);
   const passCount = subjects.reduce((sum, subject) => sum + subject.passedOnPortalGradeScale, 0);
-  const orderedTied = withTies(ordered.map((entry) => ({ ...entry, percent: entry.averagePercent })), topN);
-  const orderedLowest = withTies(ordered.slice().reverse().map((entry) => ({ ...entry, percent: entry.averagePercent })), topN)
-    .map(({ percent: _percent, ...rest }) => rest);
+  const orderedTied = withTies(ordered, topN).map((entry, position, list) => ({
+    ...entry,
+    rank: position > 0 && entry.rankingScore === list[position - 1].rankingScore ? position : position + 1,
+  }));
+  const lowestRows = withTies(ordered.slice().reverse(), topN);
+  const orderedLowest = lowestRows.map((entry) => ({
+    ...entry,
+    rank: ordered.findIndex((candidate) => candidate.rankingScore === entry.rankingScore) + 1,
+  }));
   // The rows behind the ranking, so any figure in the answer can be checked.
   let sourceTable: Record<string, unknown>[] | undefined;
   if (args.source === true) {
@@ -1486,20 +1538,15 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
         if (!named.has(entry.name)) continue;
         const marks: Record<string, number | null> = {};
         for (const field of basis.fields) marks[field] = markOf(entry.row, field);
-        // The advertised percentage is the total against the most that could be
-        // scored in the marks actually recorded, so a learner with a blank CA is
-        // out of 90, not 100.
-        const recorded = (["ca1", "ca2", "ca3"] as const).reduce(
-          (sum, field) => sum + (markOf(entry.row, field) === null ? 0 : 10),
-          markOf(entry.row, "exam") === null ? 0 : 70,
-        );
+        // Ranking percentages use the class maximum for this subject and basis,
+        // not a denominator that changes from learner to learner.
+        const recorded = rankingMaximumForSubject(index);
         const total = Number(entry.total) || 0;
         out.push({
           learner: entry.name,
           subject: subjectNames.get(index) || `Subject ${index}`,
           marks,
-          percent: recorded ? Math.round(total * 1000 / recorded) / 10 : null,
-          basisPercent: entry.percent,
+          percent: recorded ? rankingPercentOf(entry.row, index) : null,
           marksRecordedOutOf: recorded,
           totalOutOf100: entry.total === "" ? null : Number(entry.total),
           pass: didPass(total),
@@ -1535,8 +1582,10 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
     passMark,
     passRule: `A learner passes when the total out of 100 (CA1 + CA2 + CA3 + exam) is ${passMark} or more, the portal's own pass mark. CA counts up to 30 and the exam up to 70.`,
     passRuleLine: `Pass is the total out of 100 (CA1 + CA2 + CA3, up to 30, plus the exam, up to 70) at ${passMark} or more.`,
-    passMethod: `Pass/fail is counted on the learner's total out of 100 against the pass mark of ${passMark}, exactly as the portal grades. The denominator is the whole class, so a learner with no mark on the chosen basis counts as not passing and is named. Each ranked percentage is a share of the maximum for the recorded marks on the chosen basis.`,
-    rankingMethod: "Each learner is averaged on their percentage in the subjects analysed, highest first, on the chosen basis. A learner appears once they have a mark on that basis in any subject. Learners level on the same percentage share the position and are all listed.",
+    passMethod: `Pass/fail is counted on the learner's total out of 100 against the pass mark of ${passMark}, exactly as the portal grades. The denominator is the whole class, so a learner with no mark on the chosen basis counts as not passing and is named. Current ranking percentages divide the learner's total marks by the class maximum for the subjects analysed.`,
+    rankingMethod: basisKey === "current" || basisKey === "all"
+      ? "Learners are ranked by the sum of their recorded subject totals, highest first. The percentage is that total divided by the class maximum for the subjects analysed: 100 for each subject with an exam mark in the class and 30 for each subject without one. Equal totals share a rank, and every learner tied at the cutoff is listed."
+      : "Learners are ranked by the sum of their marks on the chosen part across the subjects analysed, highest first. The percentage is that score divided by the class maximum for those recorded parts. Equal scores share a rank, and every learner tied at the cutoff is listed.",
     studentsRanked: ordered.length,
     // A learner-level rate for the class as a whole: the learner's average on
     // this basis against the same pass mark, over the whole class.
@@ -1544,13 +1593,13 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
     learnerPassRate: students.length ? Math.round(ordered.filter((entry) => didPass(entry.averagePercent)).length * 1000 / students.length) / 10 : null,
     learnersWithNoExamMarkAtAll: noExamAtAll,
     learnersWithNoExamMarkAtAllCount: noExamAtAll.length,
-    topStudentsOverall: orderedTied.map(({ percent: _percent, ...rest }) => rest),
-    bottomStudentsOverall: orderedLowest,
+    topStudentsOverall: orderedTied.map(({ rankingScore: _score, averagePercent: _averagePercent, ...rest }) => rest),
+    bottomStudentsOverall: orderedLowest.map(({ rankingScore: _score, averagePercent: _averagePercent, ...rest }) => rest),
     subjects,
     ...(breakdown ? { breakdown } : {}),
     ...(breakdowns ? { breakdowns, breakdownsHint: "Every subject is here. Name one of them for its full table." } : {}),
     ...(scoreSheet ? { scoreSheet } : {}),
-    ...(sourceTable ? { sourceTable, sourceTableColumns: sourceColumns, sourceTableHint: `One row per learner and subject, in the column order sourceTableColumns. Percent is the total as a share of the marks recorded for that row, and "Recorded /" shows what that share is out of, so a blank CA gives a percentage out of 90, not 100. Print every column including Percent with its % sign and Recorded /.` } : {}),
+    ...(sourceTable ? { sourceTable, sourceTableColumns: sourceColumns, sourceTableHint: `One row per learner and subject, in the column order sourceTableColumns. Percent is the subject score as a share of the class maximum marks recorded so far for the chosen basis; "Recorded /" shows that class maximum. Print every column including Percent with its % sign and Recorded /.` } : {}),
   };
 }
 
@@ -2927,7 +2976,21 @@ export function subjectText(made: Record<string, unknown>) {
   const roster = Number(made.rosterCount || 0);
   const sat = Number(subject.studentsWithExam || 0);
   const basisLabel = String(made.basisLabel || "exam only");
-  const mark = (row: Record<string, unknown>) => row.rankedMark === null || row.rankedMark === undefined ? prettyName(String(row.name || "")) : `${prettyName(String(row.name || ""))} (${String(row.rankedMark)})`;
+  const currentRanking = made.basis === "current" || made.basis === "all" || !made.basis;
+  const ordinal = (rank: number) => {
+    const suffix = rank % 100 >= 11 && rank % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[rank % 10] || "th";
+    return `${rank}${suffix}`;
+  };
+  const mark = (row: Record<string, unknown>) => {
+    const name = prettyName(String(row.name || ""));
+    if (currentRanking) {
+      const rank = ordinal(Number(row.rank) || 1);
+      const percent = String(row.percent ?? 0).replace(/\.0$/, "");
+      const total = String(row.totalOutOf100 ?? row.total ?? 0);
+      return `${name} (${rank} ${percent}% (${total}))`;
+    }
+    return row.rankedMark === null || row.rankedMark === undefined ? name : `${name} (${String(row.rankedMark)})`;
+  };
   const top = Array.isArray(subject.topByPercent) ? subject.topByPercent as Record<string, unknown>[] : [];
   const low = Array.isArray(subject.weakestByPercent) ? subject.weakestByPercent as Record<string, unknown>[] : [];
   const missing = Array.isArray(subject.studentsWithoutExamMark) ? (subject.studentsWithoutExamMark as string[]).map(prettyName) : [];
