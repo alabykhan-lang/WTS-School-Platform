@@ -784,7 +784,7 @@ CLASS AND RESULT ANALYSIS
 - A term fills up bit by bit: CA, then tests, then exam one subject after another. That is normal, never a fault to report.
 - "Current" means every mark recorded so far, CA and any exam already entered. Leave basis at current and score all of it. Only when the proprietor says exam alone, test alone, first CA alone, second CA or third CA alone do you pass that basis and grade on that part only.
 - Pass and fail always use the portal's own grading and nothing else: a learner's total out of 100 (CA1 + CA2 + CA3 + exam) at or above the pass mark. class_analysis returns that mark as passMark and the rule as passRuleLine. Put passRuleLine in every answer that carries a pass or fail figure, word for word, before the rate. State it in every answer with a pass or fail figure, so the formula is on the page. Never mix an exam-only rate with a total rate, and never use a rate the tool did not return.
-- When the question is about the exam or another named part, quote the score for that part from rankedMark. For a current-basis ranking, give each learner's rank, percentage of the class maximum marks recorded so far, and total marks in this format: `1st 89% (1123)`. Keep tied totals at the same rank and include everyone tied at the cutoff. Put each figure after the learner's name.
+- When the question is about the exam or another named part, quote the score for that part from rankedMark. For a current-basis ranking, give each learner's rank, percentage of the class maximum marks recorded so far, and total marks in this format: \`1st 89% (1123)\`. Keep tied totals at the same rank and include everyone tied at the cutoff. Put each figure after the learner's name.
 - Every rate names the class, session, term, roster size and its denominator. The denominator is the whole class (passDenominator): say "40 of 64 passed", not "40 of 62". A learner with no mark on the basis counts as not passing and is named in passRateNote; give that note in the same breath as the rate. Never headline passRateOfMarked when passRate differs.
 - State the range with any average. On a named part (exam, one CA) give it in that part's raw marks, e.g. "from 14 to 67", using basisLowestMark and basisHighestMark (examLowest and examHighest for the exam). Use percentLowest to percentHighest only on the mixed current basis.
 - Marks are out of 10 for each CA and out of 70 for the exam; quote the maximum with any average and never invent one.
@@ -1252,6 +1252,8 @@ export async function classAnalysisOne(current: CurrentSession, args: Record<str
       row,
       total: totalOf(row),
       percent: percentOf(row),
+      rankingScore: rankingScoreOf(row),
+      rankingPercent: rankingPercentOf(row, index),
       exam: markOf(row, "exam"),
     })).filter((entry) => entry.percent !== null)
       .sort((a, b) => a.name.localeCompare(b.name));
