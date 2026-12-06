@@ -30,6 +30,15 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Restore Staff Portal update signing key
+        env:
+          STAFF_KEYSTORE: ${{ secrets.WTS_STAFF_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$STAFF_KEYSTORE"
+          mkdir -p "$HOME/.android"
+          printf '%s' "$STAFF_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
       - name: Build installable release APK
         run: gradle :staff-android-app:assembleRelease
 
@@ -42,14 +51,20 @@ jobs:
           metadata = json.loads((output / "output-metadata.json").read_text())
           assert metadata["applicationId"] == "com.waytosuccess.staffportal", metadata
           element, = metadata["elements"]
-          assert element["versionName"] == "2.3.7", element
-          assert element["versionCode"] == 10, element
+          assert element["versionName"] == "2.3.8", element
+          assert element["versionCode"] == 11, element
           assert (output / element["outputFile"]).is_file(), element
           PY
+
+      - name: Verify APK signature matches installed 2.3.7
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs staff-android-app/build/outputs/apk/release/staff-android-app-release.apk > /tmp/staff-signature.txt
+          cat /tmp/staff-signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 051825cfdf3e41e40642f6d44f6dce7202c7fa4b6f596c48566a848350c005fd' /tmp/staff-signature.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WTS-Staff-Portal-v2.3.7
+          name: WTS-Staff-Portal-v2.3.8
           path: staff-android-app/build/outputs/apk/release/staff-android-app-release.apk
           if-no-files-found: error

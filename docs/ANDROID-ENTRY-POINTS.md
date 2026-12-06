@@ -2,7 +2,7 @@
 
 | Surface | Entry URL | Android module | Package ID | Version |
 | --- | --- | --- | --- | --- |
-| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.7 / 10 |
+| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.8 / 11 |
 | Chat Assistant | `/assistant` | `android-app` | `com.waytosuccess.proprietorassistant` | 1.3.7 / 11 |
 
 The common sign-in page defaults to `/workspace`. Assistant links explicitly
@@ -15,10 +15,10 @@ launcher starts at its own workspace. The staff WebView refuses chat navigation;
 the assistant WebView corrects staff-dashboard navigation back to chat and keeps
 its sign-in return target. Staff module SSO links remain supported.
 
-Staff Portal applies system-bar, display-cutout and keyboard insets to a native
-container around the WebView, never to the WebView itself. Consumed insets must
-not be forwarded again as CSS safe-area padding. This keeps fixed page shortcuts
-above Android navigation controls and the header below status icons.
+Staff Portal 2.3.8 restores the plain WebView content view and applies window
+insets to the WebView itself, as before 2a9f7f0. Startup and page-finish failures
+show a native error screen with the stage and exception cause chain. The phone's
+exact 2.3.7 exception has not been captured; the layout rollback is precautionary.
 
 Build both packages with:
 
@@ -29,10 +29,9 @@ gradle :staff-android-app:assembleRelease :android-app:assembleRelease
 Install pages are `/staff-app` and `/assistant-app`. Keep APK names and version
 codes distinct. The assistant uses its existing release key. The original staff
 app used Android debug signing for internal distribution; the restored module
-retains that convention, but an update over an older installed copy requires
-the exact same original signing key. Do not promise upgrade compatibility with
-an unverified installed certificate. Migrate staff distribution to an agreed
-long-term signing key before a public release.
+retains that convention. The workflow restores the 2.3.7 key from the repository
+secret WTS_STAFF_DEBUG_KEYSTORE_BASE64 and verifies the certificate fingerprint.
+An update over other older copies requires their exact signing key.
 
 Regression checks:
 

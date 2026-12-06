@@ -5,15 +5,10 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -22,7 +17,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.text.method.ScrollingMovementMethod;
 
 /** A separate staff launcher and cookie store, never the assistant's workspace. */
 public class MainActivity extends Activity {
@@ -34,6 +30,8 @@ public class MainActivity extends Activity {
     private static final int FILE_PICKER = 1001;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private String startupStage = "Starting Staff Portal";
+    private boolean startupFailed;
 
     private static boolean isTrusted(Uri uri) {
         if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
@@ -53,33 +51,25 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        // Pad the native container, not the WebView: fixed web navigation is
-        // positioned against the WebView viewport, ignoring WebView padding.
-        FrameLayout content = new FrameLayout(this);
-        content.setBackgroundColor(0xFF071B33);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) controller.setSystemBarsAppearance(0,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        try {
+            openStaffPortal();
+        } catch (Throwable failure) {
+            // WebView provider loading can throw an Error as well as an Exception.
+            showStartupFailure(failure);
         }
-        content.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-                return WindowInsets.CONSUMED;
-            }
+    }
+
+    private void openStaffPortal() {
+        startupStage = "Creating Android WebView";
+        web = new WebView(this);
+        startupStage = "Configuring Android WebView";
+        web.setBackgroundColor(0xFFF0F7F4);
+        // Restore the pre-2a9f7f0 layout: no edge-to-edge container or controller.
+        web.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
+            return insets;
         });
-        web = new WebView(this);
-        web.setBackgroundColor(0xFFF0F7F4);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -92,6 +82,7 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             private boolean navigate(Uri uri) {
+                if (startupFailed) return true;
                 if (isTrusted(uri)) {
                     if (isAssistant(uri)) {
                         // A stale link or server redirect must not turn this app into chat.
@@ -133,11 +124,17 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String address) {
-                CookieManager.getInstance().flush();
-                Uri uri = Uri.parse(address);
-                if (isAssistant(uri)) { view.loadUrl(HOME); return; }
-                if (isTrusted(uri)) {
-                    view.evaluateJavascript("window.print=function(){AndroidPrint.printPage('portrait');};", null);
+                if (startupFailed) return;
+                try {
+                    CookieManager.getInstance().flush();
+                    Uri uri = Uri.parse(address);
+                    if (isAssistant(uri)) { view.loadUrl(HOME); return; }
+                    if (isTrusted(uri)) {
+                        view.evaluateJavascript("window.print=function(){AndroidPrint.printPage('portrait');};", null);
+                    }
+                } catch (Throwable failure) {
+                    startupStage = "Finishing Staff Portal page";
+                    showStartupFailure(failure);
                 }
             }
         });
@@ -165,12 +162,42 @@ public class MainActivity extends Activity {
                 ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
             } catch (Exception ignored) { /* Leave the page available for another attempt. */ }
         });
-        content.addView(web, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(content);
-        content.requestApplyInsets();
+        startupStage = "Attaching Staff Portal view";
+        setContentView(web);
+        web.requestApplyInsets();
         // Always enter the staff workspace, not an accidentally restored chat URL.
+        startupStage = "Loading Staff Portal";
         web.loadUrl(HOME);
+    }
+
+    private void showStartupFailure(Throwable failure) {
+        startupFailed = true;
+        WebView failedWeb = web;
+        web = null;
+        StringBuilder details = new StringBuilder("WTS Staff Portal 2.3.8 could not start.\n\n")
+            .append("Please screenshot this error.\n\nStage: ").append(startupStage);
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 8; depth++) {
+            details.append("\n\n").append(cause.getClass().getName())
+                .append(": ").append(cause.getMessage());
+            StackTraceElement[] trace = cause.getStackTrace();
+            if (trace.length > 0) details.append("\nAt ").append(trace[0]);
+            cause = cause.getCause();
+        }
+        // Use only native widgets: the error screen must not need a WebView provider.
+        TextView error = new TextView(this);
+        error.setText(details.toString());
+        error.setTextColor(0xFF071D3B);
+        error.setBackgroundColor(0xFFFFFFFF);
+        error.setTextSize(16);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        error.setPadding(padding, padding, padding, padding);
+        error.setMovementMethod(new ScrollingMovementMethod());
+        setContentView(error);
+        if (failedWeb != null) {
+            try { failedWeb.destroy(); }
+            catch (Throwable ignored) { /* Keep the native error screen visible. */ }
+        }
     }
 
     @Override
@@ -191,7 +218,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        CookieManager.getInstance().flush();
+        // Do not reinitialise a broken WebView provider while showing its error.
+        if (!startupFailed && web != null) {
+            try { CookieManager.getInstance().flush(); }
+            catch (Throwable failure) { showStartupFailure(failure); }
+        }
     }
 
     private class PrintBridge {
