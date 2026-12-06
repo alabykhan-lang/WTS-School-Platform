@@ -751,6 +751,17 @@ html.wts-android-webview {
   --wts-safe-top: max(28px, env(safe-area-inset-top, 0px));
   --wts-safe-bottom: max(48px, env(safe-area-inset-bottom, 0px));
 }
+.wts-status-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--wts-safe-top);
+  background: #092746;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+@media print {
+  .wts-status-strip { display: none !important; }
+}
 body:has(.staffPortalPage) {
   padding-top: var(--wts-safe-top);
 }

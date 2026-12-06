@@ -42,6 +42,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#092746",
 };
 
 export const metadata: Metadata = {
@@ -95,6 +96,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <script dangerouslySetInnerHTML={{ __html: `if (/Android/.test(navigator.userAgent) && /; wv\\)/.test(navigator.userAgent)) document.documentElement.classList.add('wts-android-webview');` }} />
       </head>
       <body className={protectedRoute ? "staffPortalHost" : "publicSchoolHost"}>
+        <div className="wts-status-strip" aria-hidden="true" />
         <a className="skipLink" href="#main-content">Skip to main content</a>
         {protectedRoute ? null : <SiteHeader />}
         {children}
