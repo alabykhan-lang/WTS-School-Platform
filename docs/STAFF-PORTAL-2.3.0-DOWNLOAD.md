@@ -1,5 +1,11 @@
 # Staff Portal 2.3.0 download
 
+Historical record only. This download was mislabelled: its actual Android
+package is `com.waytosuccess.proprietorassistant`, version `1.1.0` / code `2`.
+It contains the old Assistant TWA launcher and must not be offered as Staff
+Portal. The public install page now offers the corrected Staff Portal 2.3.7.
+See `STAFF-PORTAL-2.3.7-LAUNCH-FIX.md`.
+
 - Public install page: https://wts-school-platform.vercel.app/staff-portal-app
 - APK: `/downloads/WTS-Staff-Portal-v2.3.0.apk`
 - Source run: https://github.com/alabykhan-lang/WTS-School-Platform/actions/runs/46191762982

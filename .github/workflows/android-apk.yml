@@ -4,9 +4,11 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "android-app/**"
+      - "staff-android-app/**"
+      - "android-app/src/main/res/**"
       - "build.gradle"
       - "settings.gradle"
+      - "gradle.properties"
       - ".github/workflows/android-apk.yml"
 
 jobs:
@@ -23,11 +25,31 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
       - name: Build installable release APK
-        run: gradle :android-app:assembleRelease
+        run: gradle :staff-android-app:assembleRelease
+
+      - name: Verify Staff Portal package identity
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          output = Path("staff-android-app/build/outputs/apk/release")
+          metadata = json.loads((output / "output-metadata.json").read_text())
+          assert metadata["applicationId"] == "com.waytosuccess.staffportal", metadata
+          element, = metadata["elements"]
+          assert element["versionName"] == "2.3.7", element
+          assert element["versionCode"] == 10, element
+          assert (output / element["outputFile"]).is_file(), element
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WTS-Staff-Portal-v2.3.0
-          path: android-app/build/outputs/apk/release/android-app-release.apk
+          name: WTS-Staff-Portal-v2.3.7
+          path: staff-android-app/build/outputs/apk/release/staff-android-app-release.apk
+          if-no-files-found: error

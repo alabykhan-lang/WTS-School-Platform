@@ -2,7 +2,7 @@
 
 | Surface | Entry URL | Android module | Package ID | Version |
 | --- | --- | --- | --- | --- |
-| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.6 / 9 |
+| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.7 / 10 |
 | Chat Assistant | `/assistant` | `android-app` | `com.waytosuccess.proprietorassistant` | 1.3.7 / 11 |
 
 The common sign-in page defaults to `/workspace`. Assistant links explicitly
