@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
+import { TermAnalysis } from "./TermAnalysis";
 
 type WorkspaceGrant = {
   app_code?: string;
@@ -318,6 +319,8 @@ export function StaffPortalClient() {
             </dl>
           </aside>
         </section>
+
+        <TermAnalysis />
 
         <section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
           <div className="staffPortalSectionHeading">

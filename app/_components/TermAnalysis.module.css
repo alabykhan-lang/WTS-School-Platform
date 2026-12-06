@@ -1,0 +1,62 @@
+.section { min-width: 0; }
+.toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.toolbar > p, .refreshNote, .viewing { margin: 0; color: #d2e5dd; font-size: 13px; line-height: 1.6; }
+.teacherLabel { display: grid; gap: 7px; width: min(100%, 360px); color: #e6f4ec; font-size: 12px; font-weight: 750; }
+.teacherLabel select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #a8c5b6; border-radius: 11px; background: #f8faf8; color: #102c4c; font: inherit; font-size: 14px; }
+.button { min-height: 44px; padding: 10px 15px; border: 1px solid #b5cfc0; border-radius: 999px; background: #f8faf8; color: #123e36; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.button:hover { background: #e1f1e7; }
+.button:disabled { opacity: .7; cursor: progress; }
+.button:focus-visible, .teacherLabel select:focus-visible, .history summary:focus-visible, .tableWrap:focus-visible { outline: 3px solid #d6a84f; outline-offset: 4px; }
+.refreshNote { margin-top: 12px; font-size: 12px; }
+.groupHeading { margin: 25px 0 15px; color: #fffaf0; font-family: Georgia, serif; font-size: clamp(21px, 2.6vw, 28px); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+.cards { display: grid; gap: 17px; }
+.card { min-width: 0; padding: clamp(17px, 3vw, 27px); border: 1px solid #cbdcd2; border-radius: 18px; background: #f8faf8; color: #213d50; box-shadow: 0 12px 25px rgba(0,16,32,.1); }
+.cardHeading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 13px; }
+.kicker { margin: 0 0 8px; color: #28654c; font-size: 10px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.cardHeading h4 { margin: 0; color: #102c4c; font-family: Georgia, serif; font-size: clamp(24px, 3vw, 32px); font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; }
+.cardHeading div > p:last-child:not(.kicker) { margin: 7px 0 0; font-size: 13px; }
+.badge { padding: 6px 10px; border-radius: 999px; background: #dcf0e3; color: #23563e; font-size: 11px; font-weight: 800; }
+.pending { background: #fff0cf; color: #70521d; }
+.readiness { margin: 17px 0 7px; color: #314e60; font-size: 13px; font-weight: 750; line-height: 1.6; }
+.note, .updated { color: #536979; font-size: 12px; line-height: 1.6; }
+.note { margin: 0; }
+.notice { margin: 13px 0 0; padding: 13px 15px; border-left: 3px solid #bc903b; border-radius: 0 10px 10px 0; background: #fff6e2; color: #654e29; font-size: 13px; line-height: 1.7; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 20px 0; }
+.metrics div { min-width: 0; padding: 13px; border: 1px solid #d5e5dc; border-radius: 11px; background: #edf4ef; }
+.metrics dt { color: #466651; font-size: 11px; line-height: 1.5; }
+.metrics dd { margin: 6px 0 0; color: #102c4c; font-size: 23px; font-weight: 750; overflow-wrap: anywhere; }
+.prose { color: #354f60; font-size: 14px; line-height: 1.75; }
+.prose p { margin: 13px 0; }
+.studentGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; margin-top: 20px; }
+.students, .subjects { min-width: 0; }
+.card h5 { margin: 0 0 10px; color: #183d3b; font-size: 14px; line-height: 1.5; }
+.students ul { margin: 0; padding: 0; list-style: none; }
+.students li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid #dce6df; font-size: 13px; line-height: 1.5; }
+.students li span { min-width: 0; overflow-wrap: anywhere; }
+.students li strong { flex-shrink: 0; color: #234d3e; font-size: 12px; }
+.students > p, .subjects > p { color: #536979; font-size: 13px; line-height: 1.6; }
+.subjects { margin-top: 23px; }
+.tableWrap { overflow-x: auto; border: 1px solid #d8e4dc; border-radius: 10px; }
+.tableWrap table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; line-height: 1.6; }
+.tableWrap th, .tableWrap td { padding: 11px 12px; border-bottom: 1px solid #dce6df; vertical-align: top; }
+.tableWrap thead { background: #e8f1eb; color: #294e3b; }
+.tableWrap tbody th { min-width: 120px; font-weight: 650; }
+.tableWrap tr:last-child td, .tableWrap tbody tr:last-child th { border-bottom: 0; }
+.updated { margin: 20px 0 0; padding-top: 12px; border-top: 1px solid #dce6df; }
+.history { margin-top: 30px; padding-top: 4px; border-top: 1px solid rgba(160,220,191,.25); }
+.history details { margin-top: 12px; border: 1px solid rgba(160,220,191,.28); border-radius: 14px; background: rgba(4,25,42,.25); }
+.history summary { padding: 16px; color: #edf9f1; font-size: 14px; font-weight: 750; line-height: 1.5; cursor: pointer; overflow-wrap: anywhere; }
+.history summary span { color: #c0d8cb; font-size: 12px; font-weight: 400; }
+.history details > .cards { padding: 0 12px 12px; }
+.empty { margin: 0; padding: 18px; border: 1px solid #cadfd2; border-radius: 13px; background: #f0f6f1; color: #365344; font-size: 14px; line-height: 1.7; }
+.error { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 17px; padding: 15px; border: 1px solid #e6bdb1; border-radius: 12px; background: #fff1e9; color: #803925; font-size: 13px; line-height: 1.6; }
+.error p { flex: 1 1 230px; margin: 0; }
+.viewing { margin-top: 20px; font-weight: 750; }
+@media (max-width: 680px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studentGrid { grid-template-columns: 1fr; }
+  .toolbar { align-items: stretch; }
+  .teacherLabel { width: 100%; }
+  .card { border-radius: 13px; }
+  .history details > .cards { padding: 0 7px 7px; }
+}

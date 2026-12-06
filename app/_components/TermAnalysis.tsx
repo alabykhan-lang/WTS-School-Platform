@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import styles from "./TermAnalysis.module.css";
+
+type StudentScore = { name: string; score: number };
+type SubjectSummary = { subject_name: string; complete: number; average: number | null; pass_rate: number | null };
+type Analysis = {
+  academic_session: string;
+  term: string;
+  kind: "subject" | "class";
+  class_key: string;
+  subject_index: number;
+  analysis: {
+    class_name: string;
+    subject_name: string;
+    expected: number;
+    recorded: number;
+    complete: number;
+    average: number | null;
+    pass_rate: number | null;
+    pass_mark: number;
+    highest: number | null;
+    lowest: number | null;
+    ca_average: number | null;
+    exam_average: number | null;
+    best_students: StudentScore[];
+    support_students: StudentScore[];
+    subjects?: SubjectSummary[];
+  };
+  updated_at: string;
+};
+type Teacher = { person_id: string; full_name: string };
+type Payload = {
+  ok: true;
+  can_view_all: boolean;
+  teachers: Teacher[];
+  person_id: string;
+  current_session: string;
+  current_term: string;
+  analyses: Analysis[];
+};
+
+function number(value: number | null | undefined, suffix = "") {
+  return value == null || !Number.isFinite(value) ? "—" : `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}${suffix}`;
+}
+
+function termLabel(term: string) {
+  return term.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function updatedLabel(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+}
+
+function StudentList({ title, students }: { title: string; students: StudentScore[] }) {
+  return <div className={styles.students}>
+    <h5>{title}</h5>
+    {students.length ? <ul>{students.map((student, index) => <li key={`${student.name}-${index}`}><span>{student.name}</span><strong>{number(student.score)} / 100</strong></li>)}</ul> : <p>No students listed yet.</p>}
+  </div>;
+}
+
+function AnalysisCard({ item }: { item: Analysis }) {
+  const a = item.analysis;
+  const isClass = item.kind === "class";
+  const ready = a.complete > 0;
+  const subjects = a.subjects || [];
+  const incomplete = a.complete < a.expected || (isClass && (!subjects.length || subjects.some((subject) => subject.complete < a.expected)));
+  const updated = updatedLabel(item.updated_at);
+  const caPercent = a.ca_average == null ? null : a.ca_average / 30 * 100;
+  const examPercent = a.exam_average == null ? null : a.exam_average / 70 * 100;
+  const gap = caPercent == null || examPercent == null ? null : caPercent - examPercent;
+  const support = a.support_students || [];
+  const belowPass = support.filter((student) => student.score < a.pass_mark);
+  const weakSubjects = subjects.filter((subject) => subject.complete > 0 && subject.average != null)
+    .sort((left, right) => (left.average || 0) - (right.average || 0)).slice(0, 3);
+
+  return <article className={styles.card}>
+    <div className={styles.cardHeading}>
+      <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? a.class_name || item.class_key : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{a.class_name || item.class_key}</p> : null}</div>
+      <span className={`${styles.badge} ${!ready || incomplete ? styles.pending : ""}`}>{!ready ? "Pending marks" : incomplete ? "Partial analysis" : "Available"}</span>
+    </div>
+    <p className={styles.readiness}>{a.complete} / {a.expected} students {isClass ? "included in the overview" : "with complete marks"} · {a.recorded} with recorded marks.</p>
+    {!isClass ? <p className={styles.note}>A complete result needs CA1, CA2, CA3 and exam marks. A recorded zero counts as a mark.</p> : <p className={styles.notice}>Each student’s class score is their average across completed subjects only. {incomplete || !ready ? "This full class overview is incomplete; missing subject results can change averages, pass rates and rankings." : "Check subject coverage below before comparing students; their averages may cover different sets of subjects."}</p>}
+    {!ready ? <p className={styles.notice}>Analysis is pending. No complete {isClass ? "subject results are available for this overview" : "student results are available"} yet. This view updates automatically as CA and exam marks arrive from the Results System. There is nothing to fill in or submit here.</p> : <>
+      <dl className={styles.metrics}>
+        <div><dt>Average / 100</dt><dd>{number(a.average)}</dd></div>
+        <div><dt>Pass rate</dt><dd>{number(a.pass_rate, "%")}</dd></div>
+        <div><dt>Highest / 100</dt><dd>{number(a.highest)}</dd></div>
+        <div><dt>Lowest / 100</dt><dd>{number(a.lowest)}</dd></div>
+      </dl>
+      <div className={styles.prose}>
+        {isClass && weakSubjects.length ? <p><strong>Subjects to review first:</strong> {weakSubjects.map((subject) => `${subject.subject_name} (average ${number(subject.average)} / 100; pass rate ${number(subject.pass_rate, "%")})`).join("; ")}. These have the lowest available averages. Meet their teachers to review students’ work, identify difficult topics and plan revision early next term.</p> : null}
+        <p>{a.average == null ? "An average is not available yet." : `The ${isClass ? "class" : "subject"} average is ${number(a.average)} out of 100, ${a.average >= a.pass_mark ? "at or above" : "below"} the ${a.pass_mark}-mark pass threshold.`} {a.pass_rate == null ? "The pass rate is not available yet." : `${number(a.pass_rate, "%")} of students included in this analysis reached at least ${a.pass_mark} out of 100.`} {incomplete ? "These figures describe the results available so far and may change as remaining marks arrive." : "Use both the average and pass rate to judge overall performance; the average alone can hide students who need support."}</p>
+        {!isClass ? <p>CA average: <strong>{number(a.ca_average)} / 30</strong>. Exam average: <strong>{number(a.exam_average)} / 70</strong>. {gap == null ? "Both averages are needed to compare CA and exam performance." : `On the same percentage scale, CA is ${number(caPercent, "%")} and exam performance is ${number(examPercent, "%")}. ${Math.abs(gap) < 1 ? "Performance is similar across both components. Continue balanced practice and feedback." : gap > 0 ? "Exam performance is weaker. Review exam scripts, practise timed responses and check how students apply learning independently." : "CA performance is weaker. Review ongoing assessment completion, provide regular practice and give prompt feedback."}`} These totals do not identify weak topics; use students’ actual work to plan targeted teaching.</p> : <p>Review subject coverage and performance together below. Prioritise subjects with low averages or pass rates, coordinate with their teachers, and check missing results before drawing conclusions about the whole class.</p>}
+        <p><strong>What to do next term or session:</strong> {belowPass.length ? "Start with the students below the pass mark. Review their work individually, plan short weekly revision sessions and check progress with a short assessment each fortnight." : support.length ? "Review the students with the lowest available scores for support needs, even where they have reached the pass mark. Revisit their difficult work early and check progress with short regular assessments." : "Review individual results before deciding who needs extra help."} Recognise the strongest results and offer more challenging work. Lists include students with tied scores.</p>
+      </div>
+      <div className={styles.studentGrid}>
+        <StudentList title="Strongest results" students={a.best_students || []} />
+        <StudentList title="Students to review for support" students={support} />
+      </div>
+    </>}
+    {isClass ? <div className={styles.subjects}>
+      <h5>Subject coverage and performance</h5>
+      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${a.class_name || item.class_key} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete} / {a.expected}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
+    </div> : null}
+    {updated ? <p className={styles.updated}>Analysis updated <time dateTime={item.updated_at}>{updated}</time></p> : null}
+  </article>;
+}
+
+function AnalysisCards({ items }: { items: Analysis[] }) {
+  return <div className={styles.cards}>{items.map((item, index) => <AnalysisCard key={`${item.kind}-${item.class_key}-${item.subject_index}-${index}`} item={item} />)}</div>;
+}
+
+export function TermAnalysis() {
+  const [teacher, setTeacher] = useState("");
+  const [directory, setDirectory] = useState<{ canViewAll: boolean; teachers: Teacher[] }>({ canViewAll: false, teachers: [] });
+  const [result, setResult] = useState<{ teacher: string; payload: Payload } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const refresh = useRef<() => void>(() => {});
+  const controller = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      controller.current?.abort();
+      const request = new AbortController();
+      controller.current = request;
+      setLoading(true);
+      setError("");
+      try {
+        const response = await fetch(`/api/term-analysis${teacher ? `?teacher=${encodeURIComponent(teacher)}` : ""}`, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
+        const payload = await response.json();
+        if (!response.ok || payload?.ok !== true || !Array.isArray(payload.analyses)) throw new Error("REQUEST_FAILED");
+        if (!active || request.signal.aborted) return;
+        setResult({ teacher, payload: payload as Payload });
+        setDirectory({ canViewAll: payload.can_view_all === true, teachers: payload.teachers || [] });
+      } catch {
+        if (active && !request.signal.aborted) setError("Term analysis could not be refreshed. Please try again.");
+      } finally {
+        if (active && !request.signal.aborted) setLoading(false);
+      }
+    }
+    refresh.current = () => { void load(); };
+    void load();
+    const interval = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
+    const onFocus = () => { void load(); };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      controller.current?.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [teacher]);
+
+  const data = result?.teacher === teacher ? result.payload : null;
+  const current = data?.analyses.filter((item) => item.academic_session === data.current_session && item.term === data.current_term) || [];
+  const history = new Map<string, { session: string; term: string; items: Analysis[] }>();
+  for (const item of data?.analyses || []) {
+    if (item.academic_session === data?.current_session && item.term === data?.current_term) continue;
+    const key = JSON.stringify([item.academic_session, item.term]);
+    const group = history.get(key) || { session: item.academic_session, term: item.term, items: [] };
+    group.items.push(item);
+    history.set(key, group);
+  }
+  const termOrder = (value: string) => /third|3/i.test(value) ? 3 : /second|2/i.test(value) ? 2 : /first|1/i.test(value) ? 1 : 0;
+  const historyGroups = [...history.values()].sort((a, b) => b.session.localeCompare(a.session, undefined, { numeric: true }) || termOrder(b.term) - termOrder(a.term) || b.term.localeCompare(a.term));
+  const selectedName = directory.teachers.find((item) => item.person_id === teacher)?.full_name;
+
+  return <section id="term-analysis" className={`staffPortalSection ${styles.section}`} aria-labelledby="term-analysis-heading">
+    <div className="staffPortalSectionHeading"><div><p className="staffPortalKicker">RESULTS AND PROGRESS</p><h2 id="term-analysis-heading">My Term Analysis</h2></div><p>Your subject results and full class overview for class-teacher assignments. Read-only summaries update as marks become available.</p></div>
+    <div className={styles.toolbar}>
+      {directory.canViewAll ? <label className={styles.teacherLabel} htmlFor="term-analysis-teacher">View teacher<select id="term-analysis-teacher" value={teacher} onChange={(event) => { controller.current?.abort(); setTeacher(event.target.value); setError(""); setLoading(true); }}><option value="">My analysis</option>{directory.teachers.map((item) => <option key={item.person_id} value={item.person_id}>{item.full_name}</option>)}</select></label> : <p>Only your assigned teaching responsibilities are shown.</p>}
+      <button className={styles.button} type="button" onClick={() => refresh.current()} disabled={loading}>{loading ? "Refreshing…" : "Refresh analysis"}</button>
+    </div>
+    <p className={styles.refreshNote} role="status">{loading ? "Checking for available results…" : "Refreshes every 60 seconds while visible and when you return to this window."}</p>
+    {error ? <div className={styles.error} role="alert"><p>{error} {data ? "The figures below are from the last successful refresh and may be out of date." : ""}</p><button className={styles.button} type="button" onClick={() => refresh.current()} disabled={loading}>Try again</button></div> : null}
+    {data ? <>
+      {teacher ? <p className={styles.viewing}>Viewing {selectedName || "selected teacher"}</p> : null}
+      <h3 className={styles.groupHeading}>Current term · {data.current_session || "Current session"} · {termLabel(data.current_term || "Current term")}</h3>
+      {current.length ? <AnalysisCards items={current} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
+      <div className={styles.history}><h3 className={styles.groupHeading}>Previous sessions and terms</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisCards items={group.items} /></details>) : <p className={styles.refreshNote}>No previous term analysis is available.</p>}</div>
+    </> : !loading && !error ? <p className={styles.empty}>No analysis is available yet.</p> : null}
+  </section>;
+}
