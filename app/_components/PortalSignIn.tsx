@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { PortalIntro } from "./PortalIntro";
-import { safeWorkspaceReturnTo } from "../../data/workspace-return";
+import { safeWorkspaceReturnTo, workspaceEntryModule, type WorkspaceEntryModule } from "../../data/workspace-return";
 
 type LoginResponse = {
   ok: boolean;
@@ -57,12 +57,14 @@ export function PortalSignIn() {
   const [needsRecovery, setNeedsRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [returnTo, setReturnTo] = useState("/workspace");
+  const [entryModule, setEntryModule] = useState<WorkspaceEntryModule | null>(null);
   const [checkingExisting, setCheckingExisting] = useState(true);
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const target = safeWorkspaceReturnTo(query.get("return_to"), window.location.origin);
     setReturnTo(target);
+    setEntryModule(workspaceEntryModule(target, window.location.origin));
 
     let active = true;
     const timeout = setTimeout(() => {
@@ -163,14 +165,17 @@ export function PortalSignIn() {
   }
 
   const assistantEntry = returnTo === "/assistant" || returnTo.startsWith("/assistant?");
-  const entryLabel = assistantEntry ? "Chat Assistant" : "Staff Portal";
+  const entryLabel = entryModule === "results" ? "Results" : entryModule === "registry" ? "Central Registry" : assistantEntry ? "Chat Assistant" : "Staff Portal";
   const helpQuery = new URLSearchParams({ return_to: returnTo });
   const recoveryQuery = new URLSearchParams(helpQuery);
   if (login.trim()) recoveryQuery.set("login", login.trim());
 
+  // Resolve the validated handoff before mounting any branding or starting the intro.
+  if (entryModule === null) return <main id="main-content" className="portalSignInPage portalEntryPage" />;
+
   return (
     <main id="main-content" className="portalSignInPage portalEntryPage">
-      <PortalIntro />
+      <PortalIntro module={entryModule} />
       <section className="portalSignInCard portalEntryCard" aria-labelledby="portal-sign-in-title">
         <div className="portalEntryBrand"><img src="/images/logo.webp" alt="Way to Success Standard Schools logo" /><span><strong>Way to Success Standard Schools</strong><small>{entryLabel}</small></span></div>
         <p className="eyebrow">{entryLabel.toUpperCase()}</p>
