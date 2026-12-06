@@ -741,25 +741,41 @@ body:has(.portalEntryPage) { background: #eef4f1; }
   font-size: 13px;
   font-weight: 750;
 }
+/* Android WebView can report zero CSS insets while drawing under system bars.
+   Reserve the Galaxy's three-button navigation area in that case, in CSS px. */
+:root {
+  --wts-safe-top: env(safe-area-inset-top, 0px);
+  --wts-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+html.wts-android-webview {
+  --wts-safe-top: max(28px, env(safe-area-inset-top, 0px));
+  --wts-safe-bottom: max(48px, env(safe-area-inset-bottom, 0px));
+}
+body:has(.staffPortalPage) {
+  padding-top: var(--wts-safe-top);
+}
+.staffPortalHeader {
+  top: var(--wts-safe-top);
+}
 .wts-global-bottom-nav {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  height: calc(var(--wts-bar-h, 46px) + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom));
   box-sizing: border-box;
   align-items: center;
   background-color: #071b33;
   display: flex;
   justify-content: space-around;
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  padding: 0 env(safe-area-inset-right, 0px) var(--wts-safe-bottom) env(safe-area-inset-left, 0px);
   z-index: 9999;
   box-shadow: 0 -2px 10px rgba(0,0,0,0.2);
 }
 /* One value drives the bar and every gap that has to clear it. */
 body:has(.wts-global-bottom-nav),
 body:has(.wts-global-portal-nav) {
-  padding-bottom: calc(var(--wts-bar-h, 46px) + env(safe-area-inset-bottom, 0px) + 12px);
+  padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom) + 12px);
 }
 .wts-global-bottom-nav a {
   color: #fff;
@@ -776,13 +792,13 @@ body:has(.wts-global-portal-nav) {
   bottom: 0;
   left: 0;
   right: 0;
-  height: calc(var(--wts-bar-h, 46px) + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom));
   box-sizing: border-box;
   align-items: center;
   background-color: #04101e;
   display: flex;
   justify-content: space-around;
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  padding: 0 env(safe-area-inset-right, 0px) var(--wts-safe-bottom) env(safe-area-inset-left, 0px);
   z-index: 2147483647; /* Ensure it is always above everything */
   box-shadow: 0 -2px 10px rgba(0,0,0,0.4);
   border-top: 1px solid rgba(255,255,255,0.1);
@@ -798,9 +814,10 @@ body:has(.wts-global-portal-nav) {
   text-align: center;
   font-family: Arial, sans-serif;
 }
-body {
+body:has(.wts-global-bottom-nav),
+body:has(.wts-global-portal-nav) {
   /* Same source as the bar height, so the two can never drift apart. */
-  padding-bottom: calc(var(--wts-bar-h, 46px) + env(safe-area-inset-bottom, 0px) + 12px) !important;
+  padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom) + 12px) !important;
 }
 .staffPortalDutyCard {
   background: rgba(255, 255, 255, 0.08) !important;

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 import "./public-pass.css";
@@ -36,6 +36,12 @@ const schoolStructuredData = {
     availableLanguage: "English",
   },
   areaServed: "Ejigbo, Osun State, Nigeria",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
@@ -85,6 +91,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html lang="en">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `if (/Android/.test(navigator.userAgent) && /; wv\\)/.test(navigator.userAgent)) document.documentElement.classList.add('wts-android-webview');` }} />
+      </head>
       <body className={protectedRoute ? "staffPortalHost" : "publicSchoolHost"}>
         <a className="skipLink" href="#main-content">Skip to main content</a>
         {protectedRoute ? null : <SiteHeader />}
