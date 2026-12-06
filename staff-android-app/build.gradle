@@ -24,11 +24,21 @@ android {
     // The school artwork is shared, but the launcher, label and app data are not.
     sourceSets.main.res.srcDirs = ["../android-app/src/main/res"]
 
+    signingConfigs {
+        staffRelease {
+            // Explicit path avoids a runner's cached/generated debug key.
+            storeFile rootProject.file(".staff-signing/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             // Match the original internally distributed Staff Portal build.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.staffRelease
         }
     }
 }

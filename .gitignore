@@ -8,4 +8,5 @@ staff-android-app/build/
 .vercel
 .env*
 local.properties
+.staff-signing/
 supabase/.temp/
