@@ -773,6 +773,7 @@ body:has(.staffPortalPage) {
   box-shadow: 0 -2px 10px rgba(0,0,0,0.2);
 }
 /* One value drives the bar and every gap that has to clear it. */
+body.staffPortalHost,
 body:has(.wts-global-bottom-nav),
 body:has(.wts-global-portal-nav) {
   padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom) + 12px);
@@ -814,6 +815,7 @@ body:has(.wts-global-portal-nav) {
   text-align: center;
   font-family: Arial, sans-serif;
 }
+body.staffPortalHost,
 body:has(.wts-global-bottom-nav),
 body:has(.wts-global-portal-nav) {
   /* Same source as the bar height, so the two can never drift apart. */
