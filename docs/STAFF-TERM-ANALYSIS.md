@@ -30,7 +30,7 @@ and the session-checked `school_staff_term_analysis_read` function. It changes n
 existing sign-in contracts or row access policies.
 
 Score inserts, updates and removals refresh affected subject and class analyses
-automatically, including previously saved periods when scores are corrected.
+automatically while the teacher's recorded allocation for that period still applies.
 Statement transition tables combine batch changes. Opening a profile reconciles
 current allocations, including pending subjects. The visible section refreshes
 every minute, on window focus and on request.
@@ -38,7 +38,10 @@ every minute, on window focus and on request.
 Existing period-specific subject/class allocations are used for historical
 attribution. Legacy allocations without period metadata apply to the current
 period only. Older results are not attributed to a teacher merely because they
-teach the subject now. Saved history remains after an allocation changes.
+teach the subject now. Saved history remains after an allocation changes. A
+revoked teacher's saved analysis stops receiving later results. Follow-up migration
+`20261206123000_term_analysis_allocation_lifetime.sql` enforces this and keeps the
+CA comparison consistent with the capped CA value used in the Results total.
 
 No school records, names, scores, secrets or session cookies are included in this
 document or validation output.
@@ -52,7 +55,7 @@ document or validation output.
   snapshots and helper functions are private; all three score triggers exist;
   saved figures match the recorded scores and stay within valid bounds.
 - Production build command: `bun run build` (Next.js build and type checks).
-- Deployment command: `/var/lib/openbot/.local/bin/vercel --prod --yes`.
+- Deployment command: `/var/lib/openbot/.local/bin/vercel --global-config /var/lib/openbot/.local/share/com.vercel.cli --prod --yes`.
 - Check the live `/workspace` page, its published JavaScript, and the unsigned
   `/api/term-analysis` response without exposing private profile data.
 
