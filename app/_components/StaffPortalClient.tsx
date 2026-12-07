@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
 import { TermAnalysis } from "./TermAnalysis";
 
@@ -76,15 +76,17 @@ function friendlyError(code?: string) {
     STAFF_SESSION_NOT_ACTIVE: "Your Staff Portal session has ended. Sign in again to continue.",
     PORTAL_ACCESS_NOT_GRANTED: "This account does not currently have Staff Portal access.",
     IDENTITY_SERVICE_UNAVAILABLE: "The school identity service is temporarily unavailable. Please try again shortly.",
+    WORKSPACE_TIMEOUT: "The Staff Portal took too long to respond. Check your connection, then tap Retry.",
   };
   return messages[code || ""] || "The Staff Portal could not load your school view. Please try again.";
 }
 
-async function readWorkspace() {
+async function readWorkspace(signal: AbortSignal) {
   const response = await fetch("/api/workspace", {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal,
   });
   const payload = await response.json().catch(() => ({ ok: false, code: "IDENTITY_SERVICE_UNAVAILABLE" }));
   if (!response.ok || payload?.ok === false) throw new Error(payload?.code || "REQUEST_FAILED");
@@ -147,23 +149,34 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
+  const [sessionRequired, setSessionRequired] = useState(false);
+  const currentRequest = useRef<AbortController | null>(null);
   const [launching, setLaunching] = useState("");
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
 
   async function refresh() {
+    currentRequest.current?.abort();
+    const controller = new AbortController();
+    currentRequest.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 20000);
     setChecking(true);
     setError("");
     try {
-      const result = await readWorkspace();
+      const result = await readWorkspace(controller.signal);
+      if (currentRequest.current !== controller) return;
       setWorkspace(result);
       setAuthenticated(true);
     } catch (requestError) {
+      if (currentRequest.current !== controller) return;
+      const code = controller.signal.aborted ? "WORKSPACE_TIMEOUT" : requestError instanceof Error ? requestError.message : "";
       setWorkspace(null);
       setAuthenticated(false);
-      setError(friendlyError(requestError instanceof Error ? requestError.message : undefined));
+      setSessionRequired(["STAFF_SESSION_REQUIRED", "STAFF_SESSION_NOT_ACTIVE", "RESULT_SESSION_REQUIRED"].includes(code));
+      setError(friendlyError(code));
     } finally {
-      setChecking(false);
+      clearTimeout(timeout);
+      if (currentRequest.current === controller) setChecking(false);
     }
   }
 
@@ -172,6 +185,10 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     setPortalOrigin(window.location.origin);
     const hour = new Date().getHours();
     setGreeting(hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
+    return () => {
+      currentRequest.current?.abort();
+      currentRequest.current = null;
+    };
   }, []);
 
   async function signOut() {
@@ -241,16 +258,16 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       ? `/workspace/analysis?${new URLSearchParams({ item: analysisDetail, ...(analysisTeacher ? { teacher: analysisTeacher } : {}) })}`
       : `/workspace${analysisTeacher ? `?teacher=${encodeURIComponent(analysisTeacher)}` : ""}`;
     return (
-      <main id="main-content" className="staffPortalGate">
+      <main id="main-content" className="staffPortalGate" data-staff-portal-ready="true">
         <section>
           <p className="eyebrow">WAY TO SUCCESS STAFF PORTAL</p>
-          <h1>Sign in is required.</h1>
-          <p>{error || "Sign in to view the school duties and services assigned to you."}</p>
+          <h1>{sessionRequired ? "Sign in is required." : "Staff Portal could not load."}</h1>
+          <p role={error ? "alert" : undefined}>{error || "Sign in to view the school duties and services assigned to you."}</p>
           <div className="staffPortalGateActions">
             <Link className="primaryButton" href={`/portal/sign-in?return_to=${encodeURIComponent(returnTo)}`}>Sign in</Link>
             <Link className="secondaryButton" href="/portal/register">New staff registration</Link>
           </div>
-          <button type="button" className="staffPortalRetry" onClick={() => void refresh()}>Try again</button>
+          <button type="button" className="staffPortalRetry" onClick={() => void refresh()}>Retry</button>
         </section>
       </main>
     );
@@ -282,7 +299,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
   return (
     <>
-    <main id="main-content" className="staffPortalPage">
+    <main id="main-content" className="staffPortalPage" data-staff-portal-ready="true">
       <div className="staffPortalShell">
         <header className="staffPortalHeader">
           <Link className="staffPortalBrand" href="/workspace">

@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.graphics.drawable.ColorDrawable;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.webkit.CookieManager;
@@ -14,10 +17,15 @@ import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.text.method.ScrollingMovementMethod;
 
 /** A separate staff launcher and cookie store, never the assistant's workspace. */
@@ -32,6 +40,43 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private String startupStage = "Starting Staff Portal";
     private boolean startupFailed;
+    private boolean startupReady;
+    private final Handler startupHandler = new Handler(Looper.getMainLooper());
+    private final Runnable startupTimeout = () -> {
+        if (!startupFailed && !startupReady) {
+            startupStage = "Waiting for Staff Portal to become ready";
+            showStartupFailure(new IllegalStateException("The Staff Portal took too long to respond. Check your connection and tap Retry."));
+        }
+    };
+    private final Runnable readinessCheck = new Runnable() {
+        @Override public void run() {
+            final WebView current = web;
+            if (current == null || startupFailed || startupReady) return;
+            try {
+                // A page-finish event alone does not mean React finished startup.
+                current.evaluateJavascript("(function(){var p=location.pathname;return !!document.querySelector('[data-staff-portal-ready]') || (!/^\\/workspace(?:\\/|$)/.test(p) && document.readyState==='complete' && !!document.querySelector('main'));})()", value -> {
+                    if (current != web || startupFailed || startupReady) return;
+                    if ("true".equals(value)) {
+                        startupReady = true;
+                        startupHandler.removeCallbacks(startupTimeout);
+                        dismissLaunchBackground(current);
+                    } else startupHandler.postDelayed(this, 500);
+                });
+            } catch (Throwable failure) {
+                showStartupFailure(failure);
+            }
+        }
+    };
+
+    private void dismissLaunchBackground(WebView view) {
+        view.setBackgroundColor(0xFFF0F7F4);
+        getWindow().setBackgroundDrawable(new ColorDrawable(0xFFF0F7F4));
+    }
+
+    private String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception ignored) { return ""; }
+    }
 
     private static boolean isTrusted(Uri uri) {
         if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
@@ -52,6 +97,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                getSplashScreen().setOnExitAnimationListener(splash -> splash.remove());
+            }
             openStaffPortal();
         } catch (Throwable failure) {
             // WebView provider loading can throw an Error as well as an Exception.
@@ -84,7 +132,32 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageCommitVisible(WebView view, String address) {
-                if (!startupFailed) view.setBackgroundColor(0xFFF0F7F4);
+                if (!startupFailed && view == web) dismissLaunchBackground(view);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && view == web && !startupFailed) {
+                    startupStage = "Loading Staff Portal page";
+                    showStartupFailure(new IllegalStateException("The page could not be reached. Check your connection and tap Retry. Error " + error.getErrorCode()));
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame() && view == web && !startupFailed) {
+                    startupStage = "Loading Staff Portal page";
+                    showStartupFailure(new IllegalStateException("The school service is unavailable. Tap Retry. HTTP " + response.getStatusCode()));
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == web && !startupFailed) {
+                    startupStage = "Displaying Staff Portal";
+                    showStartupFailure(new IllegalStateException("The page display stopped. Tap Retry to reopen Staff Portal."));
+                }
+                return true;
             }
 
             private boolean navigate(Uri uri) {
@@ -130,12 +203,13 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String address) {
-                if (startupFailed) return;
+                if (startupFailed || view != web) return;
                 try {
                     CookieManager.getInstance().flush();
                     Uri uri = Uri.parse(address);
                     if (isAssistant(uri)) { view.loadUrl(HOME); return; }
                     if (isTrusted(uri)) {
+                        dismissLaunchBackground(view);
                         view.evaluateJavascript("window.print=function(){AndroidPrint.printPage('portrait');};", null);
                     }
                 } catch (Throwable failure) {
@@ -173,14 +247,17 @@ public class MainActivity extends Activity {
         web.requestApplyInsets();
         // Always enter the staff workspace, not an accidentally restored chat URL.
         startupStage = "Loading Staff Portal";
+        startupHandler.postDelayed(startupTimeout, 35000);
+        startupHandler.post(readinessCheck);
         web.loadUrl(HOME);
     }
 
     private void showStartupFailure(Throwable failure) {
         startupFailed = true;
+        startupHandler.removeCallbacksAndMessages(null);
         WebView failedWeb = web;
         web = null;
-        StringBuilder details = new StringBuilder("WTS Staff Portal 2.3.9 could not start.\n\n")
+        StringBuilder details = new StringBuilder("WTS Staff Portal " + appVersion() + " could not start.\n\n")
             .append("Please screenshot this error.\n\nStage: ").append(startupStage);
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 8; depth++) {
@@ -199,11 +276,35 @@ public class MainActivity extends Activity {
         int padding = Math.round(24 * getResources().getDisplayMetrics().density);
         error.setPadding(padding, padding, padding, padding);
         error.setMovementMethod(new ScrollingMovementMethod());
-        setContentView(error);
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackgroundColor(0xFFFFFFFF);
+        screen.addView(error, new LinearLayout.LayoutParams(-1, 0, 1));
+        Button retry = new Button(this);
+        retry.setText("Retry");
+        retry.setOnClickListener(view -> recreate());
+        screen.addView(retry, new LinearLayout.LayoutParams(-1, -2));
+        getWindow().setBackgroundDrawable(new ColorDrawable(0xFFFFFFFF));
+        setContentView(screen);
         if (failedWeb != null) {
             try { failedWeb.destroy(); }
             catch (Throwable ignored) { /* Keep the native error screen visible. */ }
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        startupHandler.removeCallbacksAndMessages(null);
+        if (fileCallback != null) {
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
+        }
+        if (web != null) {
+            WebView closing = web;
+            web = null;
+            try { closing.destroy(); } catch (Throwable ignored) { }
+        }
+        super.onDestroy();
     }
 
     @Override

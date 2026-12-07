@@ -68,9 +68,12 @@ function rpcFailureCategory(status: number, payload: unknown) {
   return "database_or_rpc";
 }
 
-export async function callPrivilegedRpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
+export async function callPrivilegedRpc<T>(name: string, body: Record<string, unknown>, timeoutMs = 15000): Promise<T> {
   const key = serviceKey();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
+  let payload: unknown;
   try {
     response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: "POST",
@@ -81,19 +84,23 @@ export async function callPrivilegedRpc<T>(name: string, body: Record<string, un
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: controller.signal,
     });
+    // Keep the deadline active while reading the response body as well.
+    payload = await response.json();
   } catch {
     const referenceId = randomUUID();
     console.error(JSON.stringify({
       event: "identity_rpc_failure",
       referenceId,
       rpc: name,
-      category: "network_or_configuration",
+      category: controller.signal.aborted ? "timeout" : "network_or_configuration",
     }));
     throw new IdentityApiError("IDENTITY_SERVICE_UNAVAILABLE", 503, referenceId);
+  } finally {
+    clearTimeout(timeout);
   }
 
-  const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
     const referenceId = randomUUID();

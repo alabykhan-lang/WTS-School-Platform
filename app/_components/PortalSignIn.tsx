@@ -67,7 +67,9 @@ export function PortalSignIn() {
     setEntryModule(workspaceEntryModule(target, window.location.origin));
 
     let active = true;
+    const controller = new AbortController();
     const timeout = setTimeout(() => {
+      controller.abort();
       if (active) setCheckingExisting(false);
     }, 2000);
 
@@ -76,10 +78,11 @@ export function PortalSignIn() {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         clearTimeout(timeout);
         if (data?.ok) {
           window.location.replace(target);
@@ -96,6 +99,7 @@ export function PortalSignIn() {
 
     return () => {
       active = false;
+      controller.abort();
       clearTimeout(timeout);
     };
   }, []);

@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const readSession = () => callPrivilegedRpc<Record<string, unknown>>("school_staff_workspace_read_session_api", {
       p_session_id: current.id,
       p_session_secret: current.secret,
-    });
+    }, 6000);
     // A shed statement under load should not look like a signed-out account.
     let result: Record<string, unknown>;
     try {
@@ -23,8 +23,8 @@ export async function GET(request: NextRequest) {
       result = await readSession();
     }
     if (!result?.ok) return Response.json(result, { status: 401, headers: { ...noStoreHeaders(), "Set-Cookie": clearWorkspaceSessionCookie() } });
-    let portfolios: unknown[] = [];
-    try {
+    // Bound optional projections independently and run them together after auth.
+    const portfolioRequest = (async () => {
       const portfolioResult = await callPrivilegedRpc<{ ok?: boolean; portfolios?: unknown[] }>("school_profile_portfolios_read", {
         p_session_id: current.id,
         p_session_secret: current.secret,
@@ -33,28 +33,23 @@ export async function GET(request: NextRequest) {
         p_student_id: null,
         p_academic_session: null,
         p_term: null,
-      });
-      if (portfolioResult?.ok && Array.isArray(portfolioResult.portfolios)) portfolios = portfolioResult.portfolios;
-    } catch {
-      // Portfolio projection is read-only enrichment and must not block entry.
-    }
+      }, 3000);
+      return portfolioResult?.ok && Array.isArray(portfolioResult.portfolios) ? portfolioResult.portfolios : [];
+    })().catch(() => [] as unknown[]);
     // The session response is the authorization boundary. Summary is read-only enrichment;
     // an enrichment failure must not be presented as a failed sign-in.
-    let summary: Record<string, unknown> | null = null;
-    try {
-      summary = await callPrivilegedRpc<Record<string, unknown>>("school_staff_workspace_read_summary_api", {
-        p_session_id: current.id,
-        p_session_secret: current.secret,
-      });
-    } catch (error) {
-      const errorCode = error instanceof IdentityApiError ? error.code : "";
-      if (errorCode !== "IDENTITY_SERVICE_UNAVAILABLE") throw error;
+    const summaryRequest = callPrivilegedRpc<Record<string, unknown>>("school_staff_workspace_read_summary_api", {
+      p_session_id: current.id,
+      p_session_secret: current.secret,
+    }, 3000).catch(() => null);
+    const [portfolios, summary] = await Promise.all([portfolioRequest, summaryRequest]);
+    if (!summary) {
       return Response.json(
         { ...result, person: { ...((result.person as Record<string, unknown>) || {}), portfolios }, portfolios, summary: null, summary_status: "unavailable" },
         { headers: { ...noStoreHeaders(), "Set-Cookie": workspaceSessionCookie(current.id, current.secret) } },
       );
     }
-    if (!summary?.ok) {
+    if (!summary.ok) {
       const summaryCode = typeof summary.code === "string" ? summary.code : "";
       const sessionFailure = summaryCode === "RESULT_SESSION_REQUIRED" || summaryCode === "STAFF_SESSION_REQUIRED" || summaryCode === "STAFF_SESSION_NOT_ACTIVE";
       return Response.json(summary, {
