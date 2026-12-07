@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
-import { TermAnalysis } from "./TermAnalysis";
+import { TermAnalysis, type AnalysisDetail } from "./TermAnalysis";
 
 type WorkspaceGrant = {
   app_code?: string;
@@ -142,7 +142,7 @@ function ModuleAction({
   );
 }
 
-export function StaffPortalClient() {
+export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: AnalysisDetail; analysisTeacher?: string } = {}) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
@@ -238,6 +238,9 @@ export function StaffPortalClient() {
   }
 
   if (!workspace || !authenticated) {
+    const returnTo = analysisDetail
+      ? `/workspace/analysis?${new URLSearchParams({ analysis: analysisDetail.id, ...(analysisDetail.teacher ? { teacher: analysisDetail.teacher } : {}) })}`
+      : `/workspace${analysisTeacher ? `?teacher=${encodeURIComponent(analysisTeacher)}` : ""}`;
     return (
       <main id="main-content" className="staffPortalGate">
         <section>
@@ -245,7 +248,7 @@ export function StaffPortalClient() {
           <h1>Sign in is required.</h1>
           <p>{error || "Sign in to view the school duties and services assigned to you."}</p>
           <div className="staffPortalGateActions">
-            <Link className="primaryButton" href="/portal/sign-in?return_to=%2Fworkspace">Sign in</Link>
+            <Link className="primaryButton" href={`/portal/sign-in?return_to=${encodeURIComponent(returnTo)}`}>Sign in</Link>
             <Link className="secondaryButton" href="/portal/register">New staff registration</Link>
           </div>
           <button type="button" className="staffPortalRetry" onClick={() => void refresh()}>Try again</button>
@@ -297,7 +300,7 @@ export function StaffPortalClient() {
           </nav>
         </header>
 
-        <section id="overview" className="staffPortalWelcome">
+        {!analysisDetail ? <section id="overview" className="staffPortalWelcome">
           <div className="staffPortalWelcomeCopy">
             <p className="eyebrow">STAFF PORTAL · {readable(context?.term, "Current term")}</p>
             <h1>{greeting}, {firstName(fullName)}.</h1>
@@ -318,10 +321,11 @@ export function StaffPortalClient() {
               <div><dt>Account</dt><dd>{readable(person.employment_status || person.registration_status, "Active")}</dd></div>
             </dl>
           </aside>
-        </section>
+        </section> : null}
 
-        <TermAnalysis />
+        <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} />
 
+        {!analysisDetail ? <>
         <section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
           <div className="staffPortalSectionHeading">
             <div><p className="staffPortalKicker">YOUR CURRENT DUTIES</p><h2 id="duties-heading">What you are responsible for.</h2></div>
@@ -360,6 +364,7 @@ export function StaffPortalClient() {
           <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
         </section>
 
+        </> : null}
         <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span><span>{context?.session || "Current session"} · {context?.term || "Current term"}</span><button type="button" onClick={() => void signOut()}>Sign out</button></footer>
       </div>
       {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}

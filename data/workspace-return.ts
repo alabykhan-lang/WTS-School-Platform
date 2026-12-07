@@ -8,7 +8,7 @@ export function safeWorkspaceReturnTo(value: string | null, origin: string): str
   try {
     const parsed = new URL(value, origin);
     if (parsed.origin !== origin || parsed.username || parsed.password) return "/workspace";
-    if (!["/api/sso/authorize", "/assistant", "/workspace"].includes(parsed.pathname)) return "/workspace";
+    if (!["/api/sso/authorize", "/assistant", "/workspace", "/workspace/analysis"].includes(parsed.pathname)) return "/workspace";
     return `${parsed.pathname}${parsed.search}`;
   } catch {
     return "/workspace";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import styles from "./TermAnalysis.module.css";
 
 type StudentScore = { name: string; score: number };
@@ -109,12 +110,30 @@ function AnalysisCard({ item }: { item: Analysis }) {
   </article>;
 }
 
-function AnalysisCards({ items }: { items: Analysis[] }) {
-  return <div className={styles.cards}>{items.map((item, index) => <AnalysisCard key={`${item.kind}-${item.class_key}-${item.subject_index}-${index}`} item={item} />)}</div>;
+function analysisId(item: Analysis) {
+  return JSON.stringify([item.academic_session, item.term, item.kind, item.class_key, item.subject_index]);
 }
 
-export function TermAnalysis() {
-  const [teacher, setTeacher] = useState("");
+function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }) {
+  return <div className={styles.rows}>{items.map((item) => {
+    const a = item.analysis;
+    const incomplete = a.complete < a.expected || (item.kind === "class" && (!a.subjects?.length || a.subjects.some((subject) => subject.complete < a.expected)));
+    const query = new URLSearchParams({ analysis: analysisId(item) });
+    if (teacher) query.set("teacher", teacher);
+    return <Link className={styles.row} key={analysisId(item)} href={`/workspace/analysis?${query}`}>
+      <span className={styles.rowSubject}><strong>{item.kind === "class" ? "Full class overview" : a.subject_name || "Subject analysis"}</strong><small>{a.class_name || item.class_key}</small></span>
+      <span className={`${styles.badge} ${!a.complete || incomplete ? styles.pending : ""}`}>{!a.complete ? "Pending marks" : incomplete ? "Partial analysis" : "Available"}</span>
+      <span className={styles.rowFigure}><small>Average / 100</small><strong>{number(a.average)}</strong></span>
+      <span className={styles.rowFigure}><small>Pass rate</small><strong>{number(a.pass_rate, "%")}</strong></span>
+      <span className={styles.rowArrow} aria-hidden="true">›</span>
+    </Link>;
+  })}</div>;
+}
+
+export type AnalysisDetail = { id: string; teacher: string };
+
+export function TermAnalysis({ detail, initialTeacher = "" }: { detail?: AnalysisDetail; initialTeacher?: string }) {
+  const [teacher, setTeacher] = useState(detail?.teacher || initialTeacher);
   const [directory, setDirectory] = useState<{ canViewAll: boolean; teachers: Teacher[] }>({ canViewAll: false, teachers: [] });
   const [result, setResult] = useState<{ teacher: string; payload: Payload } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -169,20 +188,24 @@ export function TermAnalysis() {
   const termOrder = (value: string) => /third|3/i.test(value) ? 3 : /second|2/i.test(value) ? 2 : /first|1/i.test(value) ? 1 : 0;
   const historyGroups = [...history.values()].sort((a, b) => b.session.localeCompare(a.session, undefined, { numeric: true }) || termOrder(b.term) - termOrder(a.term) || b.term.localeCompare(a.term));
   const selectedName = directory.teachers.find((item) => item.person_id === teacher)?.full_name;
+  const selected = data?.analyses.find((item) => analysisId(item) === detail?.id);
 
   return <section id="term-analysis" className={`staffPortalSection ${styles.section}`} aria-labelledby="term-analysis-heading">
-    <div className="staffPortalSectionHeading"><div><p className="staffPortalKicker">RESULTS AND PROGRESS</p><h2 id="term-analysis-heading">My Term Analysis</h2></div><p>Your subject results and full class overview for class-teacher assignments. Read-only summaries update as marks become available.</p></div>
+    {detail ? <Link className={styles.back} href={`/workspace${teacher ? `?teacher=${encodeURIComponent(teacher)}` : ""}#term-analysis`}>← Back to My Term Analysis</Link> : null}
+    <div className="staffPortalSectionHeading"><div><p className="staffPortalKicker">RESULTS AND PROGRESS</p><h2 id="term-analysis-heading">{detail ? "Analysis details" : "My Term Analysis"}</h2></div><p>{detail ? "Your full read-only analysis and guidance." : "Tap a subject or class overview to see the full analysis."}</p></div>
     <div className={styles.toolbar}>
-      {directory.canViewAll ? <label className={styles.teacherLabel} htmlFor="term-analysis-teacher">View teacher<select id="term-analysis-teacher" value={teacher} onChange={(event) => { controller.current?.abort(); setTeacher(event.target.value); setError(""); setLoading(true); }}><option value="">My analysis</option>{directory.teachers.map((item) => <option key={item.person_id} value={item.person_id}>{item.full_name}</option>)}</select></label> : <p>Only your assigned teaching responsibilities are shown.</p>}
+      {directory.canViewAll && !detail ? <label className={styles.teacherLabel} htmlFor="term-analysis-teacher">View teacher<select id="term-analysis-teacher" value={teacher} onChange={(event) => { controller.current?.abort(); setTeacher(event.target.value); setError(""); setLoading(true); }}><option value="">My analysis</option>{directory.teachers.map((item) => <option key={item.person_id} value={item.person_id}>{item.full_name}</option>)}</select></label> : <p>Only authorised teaching responsibilities are shown.</p>}
       <button className={styles.button} type="button" onClick={() => refresh.current()} disabled={loading}>{loading ? "Refreshing…" : "Refresh analysis"}</button>
     </div>
     <p className={styles.refreshNote} role="status">{loading ? "Checking for available results…" : "Refreshes every 60 seconds while visible and when you return to this window."}</p>
     {error ? <div className={styles.error} role="alert"><p>{error} {data ? "The figures below are from the last successful refresh and may be out of date." : ""}</p><button className={styles.button} type="button" onClick={() => refresh.current()} disabled={loading}>Try again</button></div> : null}
     {data ? <>
       {teacher ? <p className={styles.viewing}>Viewing {selectedName || "selected teacher"}</p> : null}
+      {detail ? selected ? <><h3 className={styles.groupHeading}>{selected.academic_session} · {termLabel(selected.term)}</h3><AnalysisCard item={selected} /></> : <p className={styles.empty}>This analysis is not available. Return to My Term Analysis to choose an available subject or class.</p> : <>
       <h3 className={styles.groupHeading}>Current term · {data.current_session || "Current session"} · {termLabel(data.current_term || "Current term")}</h3>
-      {current.length ? <AnalysisCards items={current} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
-      <div className={styles.history}><h3 className={styles.groupHeading}>Previous sessions and terms</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisCards items={group.items} /></details>) : <p className={styles.refreshNote}>No previous term analysis is available.</p>}</div>
+      {current.length ? <AnalysisRows items={current} teacher={teacher} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
+      <div className={styles.history}><h3 className={styles.groupHeading}>Previous sessions and terms</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisRows items={group.items} teacher={teacher} /></details>) : <p className={styles.refreshNote}>No previous term analysis is available.</p>}</div>
+      </>}
     </> : !loading && !error ? <p className={styles.empty}>No analysis is available yet.</p> : null}
   </section>;
 }
