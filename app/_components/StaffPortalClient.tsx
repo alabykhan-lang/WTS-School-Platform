@@ -142,7 +142,7 @@ function ModuleAction({
   );
 }
 
-export function StaffPortalClient() {
+export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: string; analysisTeacher?: string }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
@@ -297,7 +297,7 @@ export function StaffPortalClient() {
           </nav>
         </header>
 
-        <section id="overview" className="staffPortalWelcome">
+        {analysisDetail === undefined ? <section id="overview" className="staffPortalWelcome">
           <div className="staffPortalWelcomeCopy">
             <p className="eyebrow">STAFF PORTAL · {readable(context?.term, "Current term")}</p>
             <h1>{greeting}, {firstName(fullName)}.</h1>
@@ -318,11 +318,11 @@ export function StaffPortalClient() {
               <div><dt>Account</dt><dd>{readable(person.employment_status || person.registration_status, "Active")}</dd></div>
             </dl>
           </aside>
-        </section>
+        </section> : null}
 
-        <TermAnalysis />
+        <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} />
 
-        <section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
+        {analysisDetail === undefined ? <><section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
           <div className="staffPortalSectionHeading">
             <div><p className="staffPortalKicker">YOUR CURRENT DUTIES</p><h2 id="duties-heading">What you are responsible for.</h2></div>
             <p>These assignments come from the school’s central records and change when authorised management updates your portfolio.</p>
@@ -358,7 +358,7 @@ export function StaffPortalClient() {
             {access.centralRegistry ? <ModuleAction href={launchUrls.centralRegistry} title="Central Registry" description="Use authorised student, staff, allocation and academic records." icon="C" onLaunch={() => launchModule("Central Registry")} /> : null}
           </div> : <p className="staffPortalEmptyAction">Your authorised school actions will appear here after management assigns them to your account.</p>}
           <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
-        </section>
+        </section></> : null}
 
         <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span><span>{context?.session || "Current session"} · {context?.term || "Current term"}</span><button type="button" onClick={() => void signOut()}>Sign out</button></footer>
       </div>

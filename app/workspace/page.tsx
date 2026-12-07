@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function WorkspacePage() {
-  return <StaffPortalClient />;
+export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ teacher?: string }> }) {
+  const query = await searchParams;
+  return <StaffPortalClient analysisTeacher={typeof query.teacher === "string" ? query.teacher : ""} />;
 }

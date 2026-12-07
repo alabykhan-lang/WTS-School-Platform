@@ -768,6 +768,13 @@ body:has(.staffPortalPage) {
 .staffPortalHeader {
   top: var(--wts-safe-top);
 }
+.staffPortalPage {
+  padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom) + 24px);
+}
+.staffPortalSectionHeading,
+#term-analysis-teacher {
+  scroll-margin-top: calc(110px + var(--wts-safe-top));
+}
 .wts-global-bottom-nav {
   position: fixed;
   bottom: 0;
