@@ -3,6 +3,15 @@
 The Staff Portal dashboard at `/workspace` shows **My Term Analysis** below the
 profile welcome. It is a view of existing Results scores, with no submission form.
 The current session and term appear first. Saved earlier periods appear below.
+The dashboard shows compact linked rows only: subject/class, status, average and
+pass rate. Each row opens `/workspace/analysis` with its period and assignment
+identifier. That dedicated page shows only the selected full report, including
+rankings, coverage and guidance. It uses the same session-checked reader and
+refresh behaviour. The teacher selection is preserved when returning to the
+dashboard. No pupil names or scores appear in report URLs.
+
+Analysis anchors and controls clear the sticky header, and the page reserves
+space above the bottom navigation including the Android safe area.
 
 Subject teachers see their allocated subjects. Class teachers also see their
 class overview, subject comparison and pupil averages across complete subjects.

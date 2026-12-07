@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
-import { TermAnalysis, type AnalysisDetail } from "./TermAnalysis";
+import { TermAnalysis } from "./TermAnalysis";
 
 type WorkspaceGrant = {
   app_code?: string;
@@ -142,7 +142,7 @@ function ModuleAction({
   );
 }
 
-export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: AnalysisDetail; analysisTeacher?: string } = {}) {
+export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: string; analysisTeacher?: string }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
@@ -238,8 +238,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   }
 
   if (!workspace || !authenticated) {
-    const returnTo = analysisDetail
-      ? `/workspace/analysis?${new URLSearchParams({ analysis: analysisDetail.id, ...(analysisDetail.teacher ? { teacher: analysisDetail.teacher } : {}) })}`
+    const returnTo = analysisDetail !== undefined
+      ? `/workspace/analysis?${new URLSearchParams({ item: analysisDetail, ...(analysisTeacher ? { teacher: analysisTeacher } : {}) })}`
       : `/workspace${analysisTeacher ? `?teacher=${encodeURIComponent(analysisTeacher)}` : ""}`;
     return (
       <main id="main-content" className="staffPortalGate">
@@ -300,7 +300,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           </nav>
         </header>
 
-        {!analysisDetail ? <section id="overview" className="staffPortalWelcome">
+        {analysisDetail === undefined ? <section id="overview" className="staffPortalWelcome">
           <div className="staffPortalWelcomeCopy">
             <p className="eyebrow">STAFF PORTAL · {readable(context?.term, "Current term")}</p>
             <h1>{greeting}, {firstName(fullName)}.</h1>
@@ -325,8 +325,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
         <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} />
 
-        {!analysisDetail ? <>
-        <section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
+        {analysisDetail === undefined ? <><section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
           <div className="staffPortalSectionHeading">
             <div><p className="staffPortalKicker">YOUR CURRENT DUTIES</p><h2 id="duties-heading">What you are responsible for.</h2></div>
             <p>These assignments come from the school’s central records and change when authorised management updates your portfolio.</p>
@@ -362,9 +361,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
             {access.centralRegistry ? <ModuleAction href={launchUrls.centralRegistry} title="Central Registry" description="Use authorised student, staff, allocation and academic records." icon="C" onLaunch={() => launchModule("Central Registry")} /> : null}
           </div> : <p className="staffPortalEmptyAction">Your authorised school actions will appear here after management assigns them to your account.</p>}
           <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
-        </section>
+        </section></> : null}
 
-        </> : null}
         <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span><span>{context?.session || "Current session"} · {context?.term || "Current term"}</span><button type="button" onClick={() => void signOut()}>Sign out</button></footer>
       </div>
       {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}

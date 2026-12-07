@@ -2,16 +2,14 @@ import type { Metadata } from "next";
 import { StaffPortalClient } from "../../_components/StaffPortalClient";
 
 export const metadata: Metadata = {
-  title: "My Term Analysis · Details",
+  title: "Term Analysis | Staff Portal",
   robots: { index: false, follow: false },
 };
 
-export default async function AnalysisPage({ searchParams }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const params = await searchParams;
-  return <StaffPortalClient analysisDetail={{
-    id: typeof params.analysis === "string" ? params.analysis : "",
-    teacher: typeof params.teacher === "string" ? params.teacher : "",
-  }} />;
+export default async function AnalysisPage({ searchParams }: { searchParams: Promise<{ item?: string; teacher?: string }> }) {
+  const query = await searchParams;
+  return <StaffPortalClient
+    analysisDetail={typeof query.item === "string" ? query.item : ""}
+    analysisTeacher={typeof query.teacher === "string" ? query.teacher : ""}
+  />;
 }

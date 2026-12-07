@@ -768,13 +768,16 @@ body:has(.staffPortalPage) {
 .staffPortalHeader {
   top: var(--wts-safe-top);
 }
-/* Keep analysis anchors and focused controls below the sticky portal header. */
 html:has(#term-analysis) {
   scroll-padding-top: calc(var(--wts-safe-top, 0px) + 104px);
   scroll-padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom, 0px) + 24px);
 }
-.staffPortalPage:has(#term-analysis) {
-  padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom, 0px) + 24px);
+.staffPortalPage {
+  padding-bottom: calc(var(--wts-bar-h, 46px) + var(--wts-safe-bottom) + 24px);
+}
+.staffPortalSectionHeading,
+#term-analysis-teacher {
+  scroll-margin-top: calc(110px + var(--wts-safe-top));
 }
 .wts-global-bottom-nav {
   position: fixed;
