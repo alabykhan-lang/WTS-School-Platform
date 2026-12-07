@@ -30,8 +30,9 @@ confirmed database recovery at 18:21:40 UTC. Database, Auth and REST subsequentl
 all reported `ACTIVE_HEALTHY`. The database had seven connections, no blocked
 queries or index builds, and the existing score-context index was valid, ready
 and tracked as applied. The index was not rebuilt. At 18:22 UTC the reported
-database size was 208 MB and `/data` had 7.81 GB free of 8.35 GB; the disk-budget
-endpoint still returned 500. The original cause of the database's inability to
+database size was 208 MB and `/data` had 7.81 GB free of 8.35 GB. The disk-utilization
+endpoint returned 500; the remaining disk I/O burst budget could not be confirmed.
+The original cause of the database's inability to
 accept connections was not conclusively observable. These observations do not
 prove or disprove an earlier resource-exhaustion event. No schema changes were
 needed for recovery.
