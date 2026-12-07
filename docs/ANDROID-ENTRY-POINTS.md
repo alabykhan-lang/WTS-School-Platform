@@ -2,7 +2,7 @@
 
 | Surface | Entry URL | Android module | Package ID | Version |
 | --- | --- | --- | --- | --- |
-| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.8 / 11 |
+| Staff Portal | `/workspace` (also `/portal` and the staff hostname) | `staff-android-app` | `com.waytosuccess.staffportal` | 2.3.9 / 12 |
 | Chat Assistant | `/assistant` | `android-app` | `com.waytosuccess.proprietorassistant` | 1.3.7 / 11 |
 
 The common sign-in page defaults to `/workspace`. Assistant links explicitly
@@ -15,10 +15,11 @@ launcher starts at its own workspace. The staff WebView refuses chat navigation;
 the assistant WebView corrects staff-dashboard navigation back to chat and keeps
 its sign-in return target. Staff module SSO links remain supported.
 
-Staff Portal 2.3.8 restores the plain WebView content view and applies window
-insets to the WebView itself, as before 2a9f7f0. Startup and page-finish failures
-show a native error screen with the stage and exception cause chain. The phone's
-exact 2.3.7 exception has not been captured; the layout rollback is precautionary.
+Staff Portal 2.3.9 keeps the plain WebView content view and its existing inset
+listener. A Staff Portal launch theme displays the school crest on navy before
+the activity starts, including Android 12's system splash. The WebView stays
+transparent until its first visible page commit. Startup failures show a native
+navy error screen. No edge-to-edge container or window inset controller is used.
 
 Build both packages with:
 

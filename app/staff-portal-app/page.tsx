@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Staff Portal app 2.3.8",
-  description: "Download version 2.3.8 of the Way to Success Staff Portal Android app.",
+  title: "Staff Portal app 2.3.9",
+  description: "Download version 2.3.9 of the Way to Success Staff Portal Android app.",
   robots: { index: false, follow: false },
 };
 
@@ -10,8 +10,8 @@ export default function StaffPortalAppPage() {
   return <main style={{ maxWidth: 620, margin: "0 auto", padding: "28px 20px 64px", lineHeight: 1.6 }}>
     <p style={{ letterSpacing: ".14em", fontSize: 12, fontWeight: 700, color: "#0f7c5c", margin: 0 }}>WAY TO SUCCESS</p>
     <h1 style={{ fontSize: 30, lineHeight: 1.2, color: "#071d3b", margin: "8px 0 12px" }}>WTS Staff Portal app</h1>
-    <p style={{ color: "#33415c" }}>Version 2.3.8 restores the simpler startup layout. If the app cannot start, it shows an error you can screenshot.</p>
-    <a href="/downloads/WTS-Staff-Portal-v2.3.8.apk" download style={{ display: "block", textAlign: "center", background: "#0f7c5c", color: "#fff", padding: "15px 18px", borderRadius: 12, fontWeight: 700, textDecoration: "none", margin: "14px 0 22px" }}>Download Staff Portal 2.3.8 (Android)</a>
+    <p style={{ color: "#33415c" }}>Version 2.3.9 opens with the school crest on a dark navy background while the Staff Portal loads.</p>
+    <a href="/downloads/WTS-Staff-Portal-v2.3.9.apk" download style={{ display: "block", textAlign: "center", background: "#0f7c5c", color: "#fff", padding: "15px 18px", borderRadius: 12, fontWeight: 700, textDecoration: "none", margin: "14px 0 22px" }}>Download Staff Portal 2.3.9 (Android)</a>
     <h2 style={{ fontSize: 19, color: "#071d3b" }}>Install on your phone</h2>
     <ol style={{ paddingLeft: 22, color: "#33415c" }}>
       <li>Tap the download button, then open the downloaded file.</li>
