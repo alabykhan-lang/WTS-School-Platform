@@ -25,8 +25,9 @@ The parallel live investigation reported on 7 December 2026 that database,
 Auth and REST health were all unhealthy, and even `SELECT 1` timed out at the
 management endpoint (HTTP 544). A project restart was accepted at 18:16:47 UTC.
 That service outage explains unavailable startup reads; the missing deadlines
-explain why the UI did not recover into an error. Recovery after restart must
-be confirmed independently.
+explain why the UI did not recover into an error. The parallel investigation
+confirmed database recovery at 18:21:40 UTC, with database/Auth health restored
+and REST health still recovering. No schema changes were needed for recovery.
 
 The published 2.3.9 source (`ba02b93`) also makes the WebView transparent over
 its branded window background until `onPageCommitVisible`. It had no native
