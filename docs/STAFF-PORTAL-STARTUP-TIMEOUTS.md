@@ -26,8 +26,15 @@ Auth and REST health were all unhealthy, and even `SELECT 1` timed out at the
 management endpoint (HTTP 544). A project restart was accepted at 18:16:47 UTC.
 That service outage explains unavailable startup reads; the missing deadlines
 explain why the UI did not recover into an error. The parallel investigation
-confirmed database recovery at 18:21:40 UTC, with database/Auth health restored
-and REST health still recovering. No schema changes were needed for recovery.
+confirmed database recovery at 18:21:40 UTC. Database, Auth and REST subsequently
+all reported `ACTIVE_HEALTHY`. The database had seven connections, no blocked
+queries or index builds, and the existing score-context index was valid, ready
+and tracked as applied. The index was not rebuilt. At 18:22 UTC the reported
+database size was 208 MB and `/data` had 7.81 GB free of 8.35 GB; the disk-budget
+endpoint still returned 500. The original cause of the database's inability to
+accept connections was not conclusively observable. These observations do not
+prove or disprove an earlier resource-exhaustion event. No schema changes were
+needed for recovery.
 
 The published 2.3.9 source (`ba02b93`) also makes the WebView transparent over
 its branded window background until `onPageCommitVisible`. It had no native
@@ -71,13 +78,29 @@ No app, browser, emulator or device was launched. Checks used:
 
 ```sh
 /tmp/opencode/node-v22.14.0-linux-x64/bin/node node_modules/typescript/bin/tsc --noEmit --incremental false
+PATH=/tmp/opencode/node-v22.14.0-linux-x64/bin:$PATH /tmp/opencode/node-v22.14.0-linux-x64/bin/node node_modules/next/dist/bin/next build
 JAVA_HOME=/tmp/opencode/jdk/jdk-17.0.21.1+2 /tmp/opencode/gradle-8.11.1/bin/gradle :staff-android-app:compileDebugJavaWithJavac --offline
 git diff --check
 ```
 
 No schema, operational records, scoring, ranking or percentage logic was changed.
-The release version is 2.3.10 / code 13. The existing GitHub Actions workflow
-builds the release, restores the established signing key from its secret,
-checks package/version/signature, and uploads `WTS-Staff-Portal-v2.3.10`.
-It does not publish that artifact to the website automatically. Signing,
-artifact publication and production web deployment remain release follow-up work.
+## Published Android artifact
+
+Release version: 2.3.10 / code 13. The existing GitHub Actions workflow restored
+the established signing key from its secret, built the release and verified
+package/version/signature:
+
+- Source: `2721e8002f59027102b5d35fb77bebb1ab62fc7c`.
+- Workflow: https://github.com/alabykhan-lang/WTS-School-Platform/actions/runs/47889860732
+- Artifact: `WTS-Staff-Portal-v2.3.10`.
+- Website file: `/downloads/WTS-Staff-Portal-v2.3.10.apk`.
+- Size: 94,455 bytes.
+- SHA-256: `3a97c1c93c5348176effb1f5c5e0d1c0f6303a062feef4eb984032c12d9c55dd`.
+- Package: `com.waytosuccess.staffportal`; label: `WTS Staff Portal`.
+- APK signatures v1 and v2 verified. Certificate SHA-256:
+  `051825cfdf3e41e40642f6d44f6dce7202c7fa4b6f596c48566a848350c005fd`,
+  matching the existing Staff Portal release certificate.
+
+Both `/staff-app` and `/staff-portal-app` link this APK. Verification covers
+builds, package metadata, signatures and served-file delivery. The owner must
+confirm launch behavior on the phone; no runtime success is claimed here.
