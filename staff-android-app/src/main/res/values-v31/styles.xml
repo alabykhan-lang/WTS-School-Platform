@@ -1,0 +1,7 @@
+<resources>
+    <style name="StaffLaunchTheme" parent="StaffTheme">
+        <item name="android:windowSplashScreenBackground">#092746</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/staff_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#092746</item>
+    </style>
+</resources>

@@ -51,8 +51,8 @@ jobs:
           metadata = json.loads((output / "output-metadata.json").read_text())
           assert metadata["applicationId"] == "com.waytosuccess.staffportal", metadata
           element, = metadata["elements"]
-          assert element["versionName"] == "2.3.8", element
-          assert element["versionCode"] == 11, element
+          assert element["versionName"] == "2.3.9", element
+          assert element["versionCode"] == 12, element
           assert (output / element["outputFile"]).is_file(), element
           PY
 
@@ -65,6 +65,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WTS-Staff-Portal-v2.3.8
+          name: WTS-Staff-Portal-v2.3.9
           path: staff-android-app/build/outputs/apk/release/staff-android-app-release.apk
           if-no-files-found: error

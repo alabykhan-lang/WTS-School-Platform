@@ -16,13 +16,13 @@ android {
         applicationId "com.waytosuccess.staffportal"
         minSdk 23
         targetSdk 35
-        versionCode 11
-        versionName "2.3.8"
+        versionCode 12
+        versionName "2.3.9"
         resValue "string", "staff_portal_app_name", "WTS Staff Portal"
     }
 
     // The school artwork is shared, but the launcher, label and app data are not.
-    sourceSets.main.res.srcDirs = ["../android-app/src/main/res"]
+    sourceSets.main.res.srcDirs = ["../android-app/src/main/res", "src/main/res"]
 
     signingConfigs {
         staffRelease {

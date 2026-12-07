@@ -1,0 +1,9 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Keep the whole crest inside Android 12's circular splash icon safe area. -->
+    <item android:width="288dp" android:height="288dp">
+        <shape><solid android:color="#092746" /></shape>
+    </item>
+    <item android:width="144dp" android:height="144dp" android:gravity="center">
+        <bitmap android:src="@drawable/wts_staff_portal_logo" android:gravity="fill" />
+    </item>
+</layer-list>

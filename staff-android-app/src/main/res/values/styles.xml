@@ -1,0 +1,6 @@
+<resources>
+    <style name="StaffTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/staff_launch</item>
+    </style>
+    <style name="StaffLaunchTheme" parent="StaffTheme" />
+</resources>

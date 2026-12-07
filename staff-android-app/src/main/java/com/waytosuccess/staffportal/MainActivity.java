@@ -63,7 +63,8 @@ public class MainActivity extends Activity {
         startupStage = "Creating Android WebView";
         web = new WebView(this);
         startupStage = "Configuring Android WebView";
-        web.setBackgroundColor(0xFFF0F7F4);
+        // Let the themed navy window and crest show until real page pixels exist.
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         // Restore the pre-2a9f7f0 layout: no edge-to-edge container or controller.
         web.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -81,6 +82,11 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageCommitVisible(WebView view, String address) {
+                if (!startupFailed) view.setBackgroundColor(0xFFF0F7F4);
+            }
+
             private boolean navigate(Uri uri) {
                 if (startupFailed) return true;
                 if (isTrusted(uri)) {
@@ -174,7 +180,7 @@ public class MainActivity extends Activity {
         startupFailed = true;
         WebView failedWeb = web;
         web = null;
-        StringBuilder details = new StringBuilder("WTS Staff Portal 2.3.8 could not start.\n\n")
+        StringBuilder details = new StringBuilder("WTS Staff Portal 2.3.9 could not start.\n\n")
             .append("Please screenshot this error.\n\nStage: ").append(startupStage);
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 8; depth++) {
@@ -187,8 +193,8 @@ public class MainActivity extends Activity {
         // Use only native widgets: the error screen must not need a WebView provider.
         TextView error = new TextView(this);
         error.setText(details.toString());
-        error.setTextColor(0xFF071D3B);
-        error.setBackgroundColor(0xFFFFFFFF);
+        error.setTextColor(0xFFF0F7F4);
+        error.setBackgroundColor(0xFF092746);
         error.setTextSize(16);
         int padding = Math.round(24 * getResources().getDisplayMetrics().density);
         error.setPadding(padding, padding, padding, padding);
