@@ -62,12 +62,19 @@ function StudentList({ title, students }: { title: string; students: StudentScor
   </div>;
 }
 
+function isPartialAnalysis(item: Analysis) {
+  const a = item.analysis;
+  if (item.kind === "subject") return a.complete <= a.expected / 2;
+  return a.complete < a.expected || !a.subjects?.length || a.subjects.some((subject) => subject.complete < a.expected);
+}
+
 function AnalysisCard({ item }: { item: Analysis }) {
   const a = item.analysis;
   const isClass = item.kind === "class";
   const ready = a.complete > 0;
   const subjects = a.subjects || [];
   const incomplete = a.complete < a.expected || (isClass && (!subjects.length || subjects.some((subject) => subject.complete < a.expected)));
+  const partial = isPartialAnalysis(item);
   const updated = updatedLabel(item.updated_at);
   const caPercent = a.ca_average == null ? null : a.ca_average / 30 * 100;
   const examPercent = a.exam_average == null ? null : a.exam_average / 70 * 100;
@@ -80,7 +87,7 @@ function AnalysisCard({ item }: { item: Analysis }) {
   return <article className={styles.card}>
     <div className={styles.cardHeading}>
       <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? a.class_name || item.class_key : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{a.class_name || item.class_key}</p> : null}</div>
-      <span className={`${styles.badge} ${!ready || incomplete ? styles.pending : ""}`}>{!ready ? "Pending marks" : incomplete ? "Partial analysis" : "Available"}</span>
+      <span className={`${styles.badge} ${!ready || partial ? styles.pending : ""}`}>{!ready ? "Pending marks" : partial ? "Partial analysis" : "Available"}</span>
     </div>
     <p className={styles.readiness}>{a.complete} / {a.expected} students {isClass ? "included in the overview" : "with complete marks"} · {a.recorded} with recorded marks.</p>
     {!isClass ? <p className={styles.note}>A complete result needs CA1, CA2, CA3 and exam marks. A recorded zero counts as a mark.</p> : <p className={styles.notice}>Each student’s class score is their average across completed subjects only. {incomplete || !ready ? "This full class overview is incomplete; missing subject results can change averages, pass rates and rankings." : "Check subject coverage below before comparing students; their averages may cover different sets of subjects."}</p>}
@@ -117,7 +124,7 @@ function analysisKey(item: Analysis) {
 function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }) {
   return <ul className={styles.rows}>{items.map((item) => {
     const a = item.analysis;
-    const partial = a.complete < a.expected || (item.kind === "class" && (!a.subjects?.length || a.subjects.some((subject) => subject.complete < a.expected)));
+    const partial = isPartialAnalysis(item);
     const query = new URLSearchParams({ item: analysisKey(item) });
     if (teacher) query.set("teacher", teacher);
     return <li key={analysisKey(item)}><Link className={styles.row} href={`/workspace/analysis?${query}`}>

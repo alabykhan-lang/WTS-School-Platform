@@ -147,7 +147,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
   const [launching, setLaunching] = useState("");
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
@@ -276,7 +275,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const hasActions = Boolean((access.results && launchUrls.results) || (access.centralRegistry && launchUrls.centralRegistry));
 
   function launchModule(label: string) {
-    setNavOpen(false);
     setTimeout(() => {
       setLaunching(`Opening ${label}\u2026`);
     }, 50);
@@ -291,13 +289,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
             <img src="/images/logo.webp" alt="Way to Success Standard Schools logo" />
             <span><strong>Staff Portal</strong><small>Way to Success Standard Schools</small></span>
           </Link>
-          <button className="staffPortalMenuButton" type="button" onClick={() => setNavOpen((current) => !current)} aria-expanded={navOpen} aria-controls="staff-portal-navigation">
-            {navOpen ? "Close" : "Menu"}
-          </button>
-          <nav id="staff-portal-navigation" className={`staffPortalNav ${navOpen ? "isOpen" : ""}`} aria-label="Staff Portal navigation">
-            {access.results && launchUrls.results ? <a href={launchUrls.results} onClick={() => launchModule("Results System")}>Results System</a> : null}
-            {access.centralRegistry && launchUrls.centralRegistry ? <a href={launchUrls.centralRegistry} onClick={() => launchModule("Central Registry")}>Central Registry</a> : null}
-          </nav>
         </header>
 
         {analysisDetail === undefined ? <section id="overview" className="staffPortalWelcome">
@@ -322,8 +313,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
             </dl>
           </aside>
         </section> : null}
-
-        <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} />
 
         {analysisDetail === undefined ? <><section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
           <div className="staffPortalSectionHeading">
@@ -351,6 +340,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           </div>
         </section>
 
+        <TermAnalysis initialTeacher={analysisTeacher} />
+
         <section id="school-actions" className="staffPortalSection staffPortalActionsSection" aria-labelledby="actions-heading">
           <div className="staffPortalSectionHeading">
             <div><p className="staffPortalKicker">SCHOOL MODULES</p><h2 id="actions-heading">Choose where you need to work.</h2></div>
@@ -362,6 +353,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           </div> : <p className="staffPortalEmptyAction">Your authorised school actions will appear here after management assigns them to your account.</p>}
           <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
         </section></> : null}
+
+        {analysisDetail !== undefined ? <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} /> : null}
 
         <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span><span>{context?.session || "Current session"} · {context?.term || "Current term"}</span><button type="button" onClick={() => void signOut()}>Sign out</button></footer>
       </div>

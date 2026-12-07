@@ -1,7 +1,7 @@
 # Staff profile term analysis
 
 The Staff Portal dashboard at `/workspace` shows **My Term Analysis** below the
-profile welcome. It is a view of existing Results scores, with no submission form.
+portfolio and class/subject duty cards. It is a view of existing Results scores, with no submission form.
 The current session and term appear first. Saved earlier periods appear below.
 The dashboard shows compact linked rows only: subject/class, status, average and
 pass rate. Each row opens `/workspace/analysis` with its period and assignment
@@ -10,8 +10,10 @@ rankings, coverage and guidance. It uses the same session-checked reader and
 refresh behaviour. The teacher selection is preserved when returning to the
 dashboard. No pupil names or scores appear in report URLs.
 
-Analysis anchors and controls clear the sticky header, and the page reserves
-space above the bottom navigation including the Android safe area.
+The header scrolls with the page so it cannot cover analysis controls. The top
+Menu button is removed; the bottom Dashboard / Registry / Results navigation
+provides portal movement. The page reserves space above that navigation,
+including the Android safe area.
 
 Subject teachers see their allocated subjects. Class teachers also see their
 class overview, subject comparison and pupil averages across complete subjects.
@@ -23,6 +25,10 @@ session and active roles/portfolios; a browser-supplied teacher ID cannot grant 
 
 - A pupil's subject result is ready when CA1, CA2, CA3 and exam are all recorded.
   Zero is recorded; null is missing. Incomplete marks never become failures.
+- Subject badges show Available when more than half of the expected students
+  have complete marks, and Partial analysis when half or fewer do. No complete
+  results still shows Pending marks. The dashboard and full report use the same
+  rule: 55 of 61 is Available. Class overview coverage rules are unchanged.
 - Total is CA (maximum 30) plus exam (maximum 70). The existing Results pass
   threshold is 40/100. Averages and pass rates use complete results only.
 - Class averages give each pupil equal weight, averaging that pupil's complete

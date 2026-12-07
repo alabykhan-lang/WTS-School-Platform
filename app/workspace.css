@@ -443,7 +443,7 @@ body.staffPortalHost {
 }
 .staffPortalShell { position: relative; }
 .staffPortalHeader {
-  position: sticky;
+  position: static;
   z-index: 40;
   top: 0;
   min-height: 82px;
