@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { classDisplayLabel } from "../../data/class-display";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
 import { TermAnalysis } from "./TermAnalysis";
@@ -347,12 +348,12 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
               <span className="staffPortalDutyIcon" aria-hidden="true">C</span>
               <p className="staffPortalKicker">CLASS TEACHER</p>
               <h3>{classAssignments.length === 1 ? "1 class" : `${classAssignments.length} classes`}</h3>
-              <ul>{classAssignments.map((assignment, index) => <li key={`${assignment.class_key || assignment.display_name || "class"}-${index}`}>{assignment.class_name || assignment.display_name || assignment.class_key || "Class assignment"}</li>)}</ul>
+              <ul>{classAssignments.map((assignment, index) => <li key={`${assignment.class_key || assignment.display_name || "class"}-${index}`}>{classDisplayLabel(assignment.class_key, assignment.class_name || assignment.display_name)}</li>)}</ul>
             </article> : null}
             <article className="staffPortalDutyCard">
               <span className="staffPortalDutyIcon" aria-hidden="true">S</span>
               <p className="staffPortalKicker">SUBJECT TEACHER</p>
-              {subjectTeacherVisible ? <><h3>{subjectCount ? `${subjectCount} subject${subjectCount === 1 ? "" : "s"}` : "Assigned"}</h3><p className="staffPortalDutyMeta">{subjectClassCount ? `${subjectClassCount} class${subjectClassCount === 1 ? "" : "es"}` : "No class allocation recorded"}</p><ul>{subjectAssignments.map((assignment, index) => <li key={`${assignment.class_key || "class"}-${assignment.subject_index || index}-${index}`}>{assignment.subject_name || assignment.display_name || "Subject"}{assignment.class_name || assignment.class_key ? <small> · {assignment.class_name || assignment.class_key}</small> : null}</li>)}</ul></> : <p className="staffPortalDutyEmpty">No subject-teacher assignment is currently recorded.</p>}
+              {subjectTeacherVisible ? <><h3>{subjectCount ? `${subjectCount} subject${subjectCount === 1 ? "" : "s"}` : "Assigned"}</h3><p className="staffPortalDutyMeta">{subjectClassCount ? `${subjectClassCount} class${subjectClassCount === 1 ? "" : "es"}` : "No class allocation recorded"}</p><ul>{subjectAssignments.map((assignment, index) => <li key={`${assignment.class_key || "class"}-${assignment.subject_index || index}-${index}`}>{assignment.subject_name || assignment.display_name || "Subject"}{assignment.class_name || assignment.class_key ? <small> · {classDisplayLabel(assignment.class_key, assignment.class_name)}</small> : null}</li>)}</ul></> : <p className="staffPortalDutyEmpty">No subject-teacher assignment is currently recorded.</p>}
             </article>
           </div>
         </section>

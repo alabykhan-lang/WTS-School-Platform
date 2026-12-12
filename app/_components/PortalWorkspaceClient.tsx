@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { classDisplayLabel } from "../../data/class-display";
 import { FormEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { staffPortalModules } from "../../data/staff-portal-modules";
 import { getModuleLaunchUrl, portalOrigins } from "../../data/portal-config";
@@ -506,7 +507,7 @@ function ClassOverviewCard({
 }) {
   const readiness = overview.report_card_readiness?.label || "Report-card readiness is not available.";
   return <article className="workspaceClassCard">
-    <div className="workspaceCardHeader"><div><p className="workspaceCardKicker">CLASS OVERVIEW</p><h3>{overview.class_name || overview.class_key}</h3><p>{overview.academic_session || "Session not available"} · {overview.term || "Term not available"}</p></div><span className="workspaceClassKey">{overview.class_key}</span></div>
+    <div className="workspaceCardHeader"><div><p className="workspaceCardKicker">CLASS OVERVIEW</p><h3>{classDisplayLabel(overview.class_key, overview.class_name)}</h3><p>{overview.academic_session || "Session not available"} · {overview.term || "Term not available"}</p></div><span className="workspaceClassKey">{classDisplayLabel(overview.class_key, overview.class_name)}</span></div>
     <div className="workspaceMiniMetrics">
       {showRegistry ? <><div><span>Pupils</span><strong>{formatCount(overview.active_pupils ?? overview.total_pupils)}</strong></div><div><span>Male / female</span><strong>{formatCount(overview.male_pupils)} / {formatCount(overview.female_pupils)}</strong></div></> : null}
       {showResults ? <><div><span>Expected subjects</span><strong>{formatCount(overview.expected_subjects)}</strong></div><div><span>Subjects with scores</span><strong>{formatCount(overview.subjects_with_scores)}</strong></div><div><span>Incomplete subjects</span><strong>{formatCount(overview.incomplete_subjects)}</strong></div><div><span>Missing required scores</span><strong>{formatCount(overview.pupils_with_missing_required_scores)}</strong></div></> : null}
@@ -527,7 +528,7 @@ function ClassOverviewCard({
 
 function SubjectAssignmentCard({ assignment }: { assignment: SubjectAssignment }) {
   return <article className="workspaceAssignmentCard">
-    <div className="workspaceCardHeader"><div><p className="workspaceCardKicker">SUBJECT RESPONSIBILITY</p><h3>{assignment.subject_name || `Subject ${assignment.subject_index}`}</h3><p>{assignment.class_name || assignment.class_key}</p></div><span className="workspaceAssignmentStatus">{formatLabel(assignment.score_entry_status)}</span></div>
+    <div className="workspaceCardHeader"><div><p className="workspaceCardKicker">SUBJECT RESPONSIBILITY</p><h3>{assignment.subject_name || `Subject ${assignment.subject_index}`}</h3><p>{classDisplayLabel(assignment.class_key, assignment.class_name)}</p></div><span className="workspaceAssignmentStatus">{formatLabel(assignment.score_entry_status)}</span></div>
     <div className="workspaceAssignmentProgress"><div><span>Score-entry progress</span><strong>{assignment.recorded_score_count === null || assignment.recorded_score_count === undefined || assignment.pupil_count === null || assignment.pupil_count === undefined ? "Not available" : `${formatCount(assignment.recorded_score_count)} of ${formatCount(assignment.pupil_count)}`}</strong></div><ProgressBar value={assignment.recorded_score_count} total={assignment.pupil_count} /></div>
     <div className="workspaceMiniMetrics workspaceMiniMetrics--compact"><div><span>Missing scores</span><strong>{formatCount(assignment.missing_score_count)}</strong></div><div><span>Submission</span><strong>{assignment.submission_status?.available ? "Available" : "Not connected"}</strong></div><div><span>Publication</span><strong>{formatLabel(assignment.publication_status)}</strong></div></div>
     {resultPortalUrl ? <a className="workspaceLaunchButton" href={resultPortalUrl} onClick={handleResultPortalLaunch}>Open Results<span aria-hidden="true">↗</span></a> : <EmptyState>Results is not connected.</EmptyState>}

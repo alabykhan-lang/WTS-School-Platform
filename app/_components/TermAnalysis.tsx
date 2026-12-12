@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { classDisplayLabel } from "../../data/class-display";
 import styles from "./TermAnalysis.module.css";
 
 type StudentScore = { name: string; score: number };
@@ -86,7 +87,7 @@ function AnalysisCard({ item }: { item: Analysis }) {
 
   return <article className={styles.card}>
     <div className={styles.cardHeading}>
-      <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? a.class_name || item.class_key : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{a.class_name || item.class_key}</p> : null}</div>
+      <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? classDisplayLabel(item.class_key, a.class_name) : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{classDisplayLabel(item.class_key, a.class_name)}</p> : null}</div>
       <span className={`${styles.badge} ${!ready || partial ? styles.pending : ""}`}>{!ready ? "Pending marks" : partial ? "Partial analysis" : "Available"}</span>
     </div>
     <p className={styles.readiness}>{a.complete} / {a.expected} students {isClass ? "included in the overview" : "with complete marks"} · {a.recorded} with recorded marks.</p>
@@ -111,7 +112,7 @@ function AnalysisCard({ item }: { item: Analysis }) {
     </>}
     {isClass ? <div className={styles.subjects}>
       <h5>Subject coverage and performance</h5>
-      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${a.class_name || item.class_key} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete} / {a.expected}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
+      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${classDisplayLabel(item.class_key, a.class_name)} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete} / {a.expected}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
     </div> : null}
     {updated ? <p className={styles.updated}>Analysis updated <time dateTime={item.updated_at}>{updated}</time></p> : null}
   </article>;
@@ -128,7 +129,7 @@ function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }
     const query = new URLSearchParams({ item: analysisKey(item) });
     if (teacher) query.set("teacher", teacher);
     return <li key={analysisKey(item)}><Link className={styles.row} href={`/workspace/analysis?${query}`}>
-      <span className={styles.rowTitle}><strong>{item.kind === "class" ? "Full class overview" : a.subject_name || "Subject analysis"}</strong><small>{a.class_name || item.class_key}</small></span>
+      <span className={styles.rowTitle}><strong>{item.kind === "class" ? "Full class overview" : a.subject_name || "Subject analysis"}</strong><small>{classDisplayLabel(item.class_key, a.class_name)}</small></span>
       <span className={`${styles.badge} ${!a.complete || partial ? styles.pending : ""}`}>{!a.complete ? "Pending marks" : partial ? "Partial analysis" : "Available"}</span>
       <span className={styles.rowMetric}><small>Average / 100</small><strong>{number(a.average)}</strong></span>
       <span className={styles.rowMetric}><small>Pass rate</small><strong>{number(a.pass_rate, "%")}</strong></span>
