@@ -16,7 +16,9 @@ type Analysis = {
   analysis: {
     class_name: string;
     subject_name: string;
-    expected: number;
+    expected?: number | null; // Legacy maximum of roster and recorded; not a roster.
+    roster_count?: number | null;
+    roster_basis?: "current_register" | "unavailable";
     recorded: number;
     complete: number;
     average: number | null;
@@ -63,10 +65,16 @@ function StudentList({ title, students }: { title: string; students: StudentScor
   </div>;
 }
 
+function rosterCount(a: Analysis["analysis"]) {
+  // A legacy expected value is score-derived and cannot establish enrollment.
+  return a.roster_basis === "current_register" && a.roster_count != null ? a.roster_count : null;
+}
+
 function isPartialAnalysis(item: Analysis) {
   const a = item.analysis;
-  if (item.kind === "subject") return a.complete <= a.expected / 2;
-  return a.complete < a.expected || !a.subjects?.length || a.subjects.some((subject) => subject.complete < a.expected);
+  const roster = rosterCount(a);
+  return a.complete < a.recorded || (roster != null && a.complete < roster)
+    || (item.kind === "class" && (!a.subjects?.length || a.subjects.some((subject) => subject.complete < a.recorded || (roster != null && subject.complete < roster))));
 }
 
 function AnalysisCard({ item }: { item: Analysis }) {
@@ -74,7 +82,8 @@ function AnalysisCard({ item }: { item: Analysis }) {
   const isClass = item.kind === "class";
   const ready = a.complete > 0;
   const subjects = a.subjects || [];
-  const incomplete = a.complete < a.expected || (isClass && (!subjects.length || subjects.some((subject) => subject.complete < a.expected)));
+  const roster = rosterCount(a);
+  const incomplete = isPartialAnalysis(item);
   const partial = isPartialAnalysis(item);
   const updated = updatedLabel(item.updated_at);
   const caPercent = a.ca_average == null ? null : a.ca_average / 30 * 100;
@@ -88,9 +97,9 @@ function AnalysisCard({ item }: { item: Analysis }) {
   return <article className={styles.card}>
     <div className={styles.cardHeading}>
       <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? classDisplayLabel(item.class_key, a.class_name) : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{classDisplayLabel(item.class_key, a.class_name)}</p> : null}</div>
-      <span className={`${styles.badge} ${!ready || partial ? styles.pending : ""}`}>{!ready ? "Pending marks" : partial ? "Partial analysis" : "Available"}</span>
+      <span className={`${styles.badge} ${!ready || partial ? styles.pending : ""}`}>{!ready ? "Pending marks" : partial ? "Partial analysis" : rosterCount(a) == null ? "Coverage not verified" : "Available"}</span>
     </div>
-    <p className={styles.readiness}>{a.complete} / {a.expected} students {isClass ? "included in the overview" : "with complete marks"} · {a.recorded} with recorded marks.</p>
+    <p className={styles.readiness}>Roster: {roster == null ? "unavailable" : roster} · Recorded: {a.recorded} · Completed: {a.complete} {roster == null ? "· Coverage not verified" : ""} {isClass ? "students included in the overview" : "with complete marks"}.</p>
     {!isClass ? <p className={styles.note}>A complete result needs CA1, CA2, CA3 and exam marks. A recorded zero counts as a mark.</p> : <p className={styles.notice}>Each student’s class score is their average across completed subjects only. {incomplete || !ready ? "This full class overview is incomplete; missing subject results can change averages, pass rates and rankings." : "Check subject coverage below before comparing students; their averages may cover different sets of subjects."}</p>}
     {!ready ? <p className={styles.notice}>Analysis is pending. No complete {isClass ? "subject results are available for this overview" : "student results are available"} yet. This view updates automatically as CA and exam marks arrive from the Results System. There is nothing to fill in or submit here.</p> : <>
       <dl className={styles.metrics}>
@@ -110,9 +119,10 @@ function AnalysisCard({ item }: { item: Analysis }) {
         <StudentList title="Students to review for support" students={support} />
       </div>
     </>}
+    <p className={styles.note}>{roster == null ? "Roster unavailable: this saved analysis has no verified roster provenance. " : "Roster uses the current register, not a historical term register. "}Recorded means a student has a score row; completed means all four components are present for at least one included subject. Matching counts alone do not verify roster membership or full subject coverage.</p>
     {isClass ? <div className={styles.subjects}>
       <h5>Subject coverage and performance</h5>
-      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${classDisplayLabel(item.class_key, a.class_name)} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete} / {a.expected}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
+      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${classDisplayLabel(item.class_key, a.class_name)} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete}{roster == null ? "" : ` / ${roster}`}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
     </div> : null}
     {updated ? <p className={styles.updated}>Analysis updated <time dateTime={item.updated_at}>{updated}</time></p> : null}
   </article>;
@@ -130,7 +140,7 @@ function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }
     if (teacher) query.set("teacher", teacher);
     return <li key={analysisKey(item)}><Link className={styles.row} href={`/workspace/analysis?${query}`}>
       <span className={styles.rowTitle}><strong>{item.kind === "class" ? "Full class overview" : a.subject_name || "Subject analysis"}</strong><small>{classDisplayLabel(item.class_key, a.class_name)}</small></span>
-      <span className={`${styles.badge} ${!a.complete || partial ? styles.pending : ""}`}>{!a.complete ? "Pending marks" : partial ? "Partial analysis" : "Available"}</span>
+      <span className={`${styles.badge} ${!a.complete || partial ? styles.pending : ""}`}>{!a.complete ? "Pending marks" : partial ? "Partial analysis" : rosterCount(a) == null ? "Coverage not verified" : "Available"}</span>
       <span className={styles.rowMetric}><small>Average / 100</small><strong>{number(a.average)}</strong></span>
       <span className={styles.rowMetric}><small>Pass rate</small><strong>{number(a.pass_rate, "%")}</strong></span>
       <span className={styles.chevron} aria-hidden="true">›</span>
