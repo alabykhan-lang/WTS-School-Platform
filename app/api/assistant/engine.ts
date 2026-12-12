@@ -294,6 +294,19 @@ export async function openResults(current: CurrentSession) {
   };
 }
 
+/** Report reconstruction needs a positive exemption from this Results session,
+ * not the workspace's institutional role or permission to read class scores.
+ * Keep authorization roles internal; they are not school-role display labels.
+ */
+export async function assertResultsReportOutput(call: (action: string, payload: Record<string, unknown>) => Promise<Record<string, unknown>>) {
+  const identity = await call("identity.context", {});
+  if (identity?.ok !== true) throw new IdentityApiError(String(identity?.code || "RESULT_IDENTITY_REQUIRED"), 403);
+  const permissions = Array.isArray(identity.permissions) ? identity.permissions : [];
+  const management = permissions.includes("results.manage");
+  const developer = identity.access_role === "system_owner" || identity.access_role === "developer";
+  if (!management && !developer) throw new IdentityApiError("RESULT_TEACHER_REPORT_OUTPUT_DENIED", 403);
+}
+
 export async function results(current: CurrentSession, action: string, payload: Record<string, unknown> = {}) {
   return (await openResults(current))(action, payload);
 }
@@ -451,6 +464,7 @@ export async function withAcademicContext(current: CurrentSession, payload: Reco
 /** Everything a report card needs, in the shape the portal uses, so the assistant can render and print it. */
 export async function reportCard(current: CurrentSession, args: Record<string, unknown>) {
   const call = await openResults(current);
+  await assertResultsReportOutput(call);
   let studentId = String(args.studentId || "");
   if (!studentId) {
     const wanted = String(args.search || "").trim();
@@ -2642,8 +2656,10 @@ export class CardProblem extends Error {
 
 /** The report card page the assistant opens itself, in the portal's own design. */
 export async function cardDocument(current: CurrentSession, request: NextRequest) {
-  const params = request.nextUrl.searchParams;
   current.deadline = Date.now() + 48000;
+  const call = await openResults(current);
+  await assertResultsReportOutput(call);
+  const params = request.nextUrl.searchParams;
   const studentId = String(params.get("card") || "");
   const classKey = String(params.get("class") || "");
   const payload = await withAcademicContext(current, {
@@ -2652,7 +2668,6 @@ export async function cardDocument(current: CurrentSession, request: NextRequest
     academic_session: params.get("session") || null,
   });
   if (!payload.class_key || !payload.term || !payload.academic_session) throw new CardProblem("RESULT_ACADEMIC_CONTEXT_REQUIRED", "A class, term and session are needed before a card can be built.");
-  const call = await openResults(current);
   const contextReady = call("context.set", { class_key: payload.class_key, academic_session: payload.academic_session, term: payload.term });
   // Several reads at once can be shed by the database, so each gets one retry.
   const attempt = async (name: string, body: Record<string, unknown>) => {
@@ -2820,6 +2835,7 @@ export async function GET(request: NextRequest) {
       try {
         return await cardDocument(current, request);
       } catch (caught) {
+        if (caught instanceof IdentityApiError) throw caught;
         const failure = caught instanceof CardProblem ? caught : null;
         return new Response(cardErrorPage(failure?.message || "The results portal did not answer. Check that the class, term and session are right.", failure?.code || ""), {
           status: 200,
