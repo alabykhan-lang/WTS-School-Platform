@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import type { SchoolStatus } from "./ResumptionStatus";
 import { classDisplayLabel } from "../../data/class-display";
 import styles from "./TermAnalysis.module.css";
 
@@ -148,7 +149,7 @@ function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }
   })}</ul>;
 }
 
-export function TermAnalysis({ detail, initialTeacher = "" }: { detail?: string; initialTeacher?: string }) {
+export function TermAnalysis({ status, detail, initialTeacher = "" }: { status: SchoolStatus | null; detail?: string; initialTeacher?: string }) {
   const [teacher, setTeacher] = useState(initialTeacher);
   const [directory, setDirectory] = useState<{ canViewAll: boolean; teachers: Teacher[] }>({ canViewAll: false, teachers: [] });
   const [result, setResult] = useState<{ teacher: string; payload: Payload } | null>(null);
@@ -192,10 +193,11 @@ export function TermAnalysis({ detail, initialTeacher = "" }: { detail?: string;
   }, [teacher]);
 
   const data = result?.teacher === teacher ? result.payload : null;
-  const current = data?.analyses.filter((item) => item.academic_session === data.current_session && item.term === data.current_term) || [];
+  const isCurrent = (item: Analysis) => status && item.academic_session === status.academic_session && item.term === status.term;
+  const current = data?.analyses.filter(isCurrent) || [];
   const history = new Map<string, { session: string; term: string; items: Analysis[] }>();
   for (const item of data?.analyses || []) {
-    if (item.academic_session === data?.current_session && item.term === data?.current_term) continue;
+    if (isCurrent(item)) continue;
     const key = JSON.stringify([item.academic_session, item.term]);
     const group = history.get(key) || { session: item.academic_session, term: item.term, items: [] };
     group.items.push(item);
@@ -222,9 +224,11 @@ export function TermAnalysis({ detail, initialTeacher = "" }: { detail?: string;
         <h3 className={styles.groupHeading}>{selected.academic_session} · {termLabel(selected.term)}</h3>
         <AnalysisCard item={selected} />
       </> : <p className={styles.empty}>This analysis is not available for this profile. Return to My Term Analysis to choose an available report.</p> : <>
-        <h3 className={styles.groupHeading}>Current term · {data.current_session || "Current session"} · {termLabel(data.current_term || "Current term")}</h3>
-        {current.length ? <AnalysisRows items={current} teacher={teacher} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
-        <div className={styles.history}><h3 className={styles.groupHeading}>Previous sessions and terms</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisRows items={group.items} teacher={teacher} /></details>) : <p className={styles.refreshNote}>No previous term analysis is available.</p>}</div>
+        {status && <>
+          <h3 className={styles.groupHeading}>Current term · {status.academic_session} · {termLabel(status.term)}</h3>
+          {current.length ? <AnalysisRows items={current} teacher={teacher} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
+        </>}
+        <div className={styles.history}><h3 className={styles.groupHeading}>{status ? "Previous sessions and terms" : "Sessions and terms"}</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisRows items={group.items} teacher={teacher} /></details>) : <p className={styles.refreshNote}>No other term analysis is available.</p>}</div>
       </>}
     </> : !loading && !error ? <p className={styles.empty}>No analysis is available yet.</p> : null}
   </section>;

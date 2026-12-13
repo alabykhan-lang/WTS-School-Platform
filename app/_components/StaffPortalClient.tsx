@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { classDisplayLabel } from "../../data/class-display";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
@@ -146,6 +147,7 @@ function ModuleAction({
 }
 
 export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: string; analysisTeacher?: string }) {
+  const status = useResumptionStatus();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
@@ -277,7 +279,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const summary = workspace.summary;
   const person = summary?.person || workspace.person || {};
   const fullName = person.full_name || "Way to Success staff member";
-  const context = summary?.academic_context;
   const classAssignments = summary?.class_teacher?.assignments || [];
   const subjectAssignments = summary?.subject_teacher?.assignments || summary?.subject_assignments || [];
   // A scope row is one subject-to-class responsibility. The dashboard must
@@ -311,10 +312,10 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
         {analysisDetail === undefined ? <section id="overview" className="staffPortalWelcome">
           <div className="staffPortalWelcomeCopy">
-            <p className="eyebrow">STAFF PORTAL · {readable(context?.term, "Current term")}</p>
+            <p className="eyebrow">STAFF PORTAL</p>
             <h1>{greeting}, {firstName(fullName)}.</h1>
             <p className="staffPortalLead">This is your one school entry point. Open the authorised service you need from here; your Staff Portal sign-in carries across without another module password.</p>
-            <div className="staffPortalContext"><span>Academic session</span><strong>{context?.session || "Current session"}</strong></div>
+            <ResumptionStatus status={status} />
           </div>
           <aside id="profile" className="staffPortalProfileCard" aria-label="Your staff profile">
             <div className="staffPortalAvatar">
@@ -358,7 +359,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           </div>
         </section>
 
-        <TermAnalysis initialTeacher={analysisTeacher} />
+        <TermAnalysis status={status} initialTeacher={analysisTeacher} />
 
         <section id="school-actions" className="staffPortalSection staffPortalActionsSection" aria-labelledby="actions-heading">
           <div className="staffPortalSectionHeading">
@@ -372,9 +373,9 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
         </section></> : null}
 
-        {analysisDetail !== undefined ? <TermAnalysis detail={analysisDetail} initialTeacher={analysisTeacher} /> : null}
+        {analysisDetail !== undefined ? <TermAnalysis status={status} detail={analysisDetail} initialTeacher={analysisTeacher} /> : null}
 
-        <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span><span>{context?.session || "Current session"} · {context?.term || "Current term"}</span><button type="button" onClick={() => void signOut()}>Sign out</button></footer>
+        <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span>{status && <span>{status.academic_session} · {readable(status.term)}</span>}<button type="button" onClick={() => void signOut()}>Sign out</button></footer>
       </div>
       {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
     </main>

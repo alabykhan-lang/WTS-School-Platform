@@ -165,6 +165,10 @@ export async function currentSession(request: Request): Promise<CurrentSession> 
   }
   if (!context?.ok) throw new IdentityApiError(String(context?.code || "STAFF_SESSION_NOT_ACTIVE"), 401);
   assertProprietor(context);
+  const calendar = await callPrivilegedRpc<{ academic_session: string; term: string }>("school_resumption_status", {}, 5000).catch(() => null);
+  context.academic_context = calendar?.academic_session && calendar.term
+    ? { ...((context.academic_context || {}) as Record<string, unknown>), session: calendar.academic_session, term: calendar.term }
+    : {};
   return { ...current, context };
 }
 
@@ -899,7 +903,7 @@ export function systemPrompt(current: CurrentSession, classes: { key: string; la
   const envelope = {
     SCHOOL_CONTEXT: {
       school: "Way to Success Standard Schools",
-      today: new Date().toISOString().slice(0, 10),
+      today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" }).format(new Date()),
       signed_in_as: String(person.full_name || "Proprietor"),
       live_academic_context: live,
       classes: classes.map((row) => row.label),

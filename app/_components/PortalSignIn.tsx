@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { type FormEvent, useEffect, useState } from "react";
 import { PortalIntro } from "./PortalIntro";
 import { safeWorkspaceReturnTo, workspaceEntryModule, type WorkspaceEntryModule } from "../../data/workspace-return";
@@ -43,6 +44,7 @@ async function workspaceSessionRequest<T>(action: string, body: Record<string, u
 }
 
 export function PortalSignIn() {
+  const status = useResumptionStatus();
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -184,6 +186,7 @@ export function PortalSignIn() {
         <div className="portalEntryBrand"><img src="/images/logo.webp" alt="Way to Success Standard Schools logo" /><span><strong>Way to Success Standard Schools</strong><small>{entryLabel}</small></span></div>
         <p className="eyebrow">{entryLabel.toUpperCase()}</p>
         <h1 id="portal-sign-in-title">Welcome back.</h1>
+        <ResumptionStatus status={status} />
         {checkingExisting ? (
           <div style={{ textAlign: "center", padding: "2.5rem 1rem" }}>
             <p style={{ color: "#8fddbb", fontSize: "0.95rem", margin: 0 }}>Recognizing existing session…</p>
