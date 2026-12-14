@@ -55,3 +55,9 @@ details.schoolDuty>div{padding:9px 12px;font-size:14px;background:#edf8f4}
 .portalEntryPage .portalAuthForm .primaryButton{min-height:50px}
 @media(min-width:660px){.schoolGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.schoolHome{gap:26px}.schoolLink{padding:24px}.schoolGreeting img{width:76px;height:76px}}
 @media(max-width:420px){.schoolTop,.schoolTop a,.schoolDuty>summary,div.schoolDuty{gap:8px}.schoolTop button{padding:8px 10px;font-size:13px}.schoolGreeting img{width:46px;height:46px}.schoolDuty{font-size:14px}.schoolTags span,.schoolState{font-size:12px;padding:5px 9px}.schoolHome select{font-size:16px;width:100%}}
+.schoolHome .schoolPast details{background:#edf8f4;border-color:#7dd4b0}
+.portalEntryPage .portalEntryNotice,.portalEntryPage .portalAuthMessage.isVisible{background:#edf8f4;color:#1a2a4a;border-color:#0f766e}
+.portalEntryPage .portalEntryCard{--gold:#7dd4b0;--navy:#1a2a4a;--green:#0f766e}
+.schoolHome #term-analysis .staffPortalSectionHeading{display:block}
+.schoolHome #term-analysis .staffPortalKicker{color:#7dd4b0}
+.schoolHome #term-analysis .staffPortalSectionHeading h2{margin-top:6px}
