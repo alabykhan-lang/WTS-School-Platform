@@ -258,6 +258,7 @@ function friendlyError(code?: string) {
   const messages: Record<string, string> = {
     INVALID_LOGIN: "The staff number, official email or password was not accepted.",
     LOGIN_AND_PASSWORD_REQUIRED: "Enter your staff number or official email and password.",
+    STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
     ACCOUNT_NOT_ACTIVE: "No password has been set on this staff account yet, so an old one will not work. Set one in Forgot Password with your staff email and the school key, then sign in with it.",
     ACCOUNT_TEMPORARILY_LOCKED: "This account is temporarily locked. Please contact authorised school management for recovery.",
     RESULT_ACCESS_NOT_GRANTED: "This account does not currently have an active Results grant.",

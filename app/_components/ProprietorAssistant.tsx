@@ -87,6 +87,7 @@ const ERRORS: Record<string, string> = {
   STAFF_SESSION_REQUIRED: "Your sign-in expired. Reload the page and sign in again.",
   STAFF_SESSION_NOT_ACTIVE: "Your sign-in expired. Reload the page and sign in again.",
   PROPRIETOR_ACCESS_REQUIRED: "This account does not have proprietor or developer access.",
+  STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
   ACCOUNT_NOT_ACTIVE: "No password is set on this account yet. Use Forgot Password on the sign-in page with your staff email and the school key, then sign in with the new one.",
   ACCOUNT_TEMPORARILY_LOCKED: "This account is locked after failed attempts. It unlocks on its own, or set a new password in Forgot Password.",
 };
@@ -413,6 +414,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       })
       .catch((error) => {
         const code = error instanceof Error ? error.message : "";
+        if (code === "STAFF_SUSPENDED") {
+          setLoadError(ERRORS[code]);
+          return;
+        }
         // The signed-out local preview still needs a working screen.
         if (process.env.NODE_ENV !== "production") {
           const mock: AssistantConfig = { configured: true, models: FALLBACK_MODELS, default_model: FALLBACK_MODELS[0].id, default_url: DEFAULT_URL, is_admin: new URLSearchParams(window.location.search).get("preview") !== "proprietor", is_owner: new URLSearchParams(window.location.search).get("preview") !== "proprietor", person: { id: "preview", full_name: "Alabi Preview" } };

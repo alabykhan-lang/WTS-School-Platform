@@ -16,6 +16,7 @@ function friendlyError(code?: string) {
   const messages: Record<string, string> = {
     INVALID_LOGIN: "The staff number, official email or password was not accepted. If the password was filled in for you, tap Show password, clear it and type it again.",
     LOGIN_AND_PASSWORD_REQUIRED: "Enter your staff number or official email and password.",
+    STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
     ACCOUNT_NOT_ACTIVE: "No password has been set on this staff account yet, so an old one will not work. Set one in Forgot Password with your staff email and the school key, then sign in with it.",
     ACCOUNT_TEMPORARILY_LOCKED: "This account is temporarily locked. Please contact authorised school management for recovery.",
     CENTRAL_REGISTRY_ACCESS_NOT_GRANTED: "This account does not currently have authorised Central Registry access.",
@@ -82,11 +83,12 @@ export function PortalSignIn() {
       cache: "no-store",
       signal: controller.signal,
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (res) => {
+        const data = await res.json();
         if (!active || controller.signal.aborted) return;
         clearTimeout(timeout);
-        if (data?.ok) {
+        if (data?.code === "STAFF_SUSPENDED") setMessage(friendlyError(data.code));
+        else if (res.ok && data?.ok) {
           window.location.replace(target);
           return;
         }

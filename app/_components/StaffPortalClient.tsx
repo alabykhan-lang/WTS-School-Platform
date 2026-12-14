@@ -74,6 +74,7 @@ const centralRegistryUrl = getModuleLaunchUrl("centralRegistry");
 
 function friendlyError(code?: string) {
   const messages: Record<string, string> = {
+    STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
     STAFF_SESSION_REQUIRED: "Your Staff Portal session has ended. Sign in again to continue.",
     STAFF_SESSION_NOT_ACTIVE: "Your Staff Portal session has ended. Sign in again to continue.",
     PORTAL_ACCESS_NOT_GRANTED: "This account does not currently have Staff Portal access.",
