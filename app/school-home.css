@@ -1,0 +1,57 @@
+.staffPortalPage.schoolSurface{background:#edf8f4!important;color:#1a2a4a;padding:clamp(10px,3vw,32px) 0 calc(110px + env(safe-area-inset-bottom));min-height:100dvh}
+.schoolHome{width:min(1040px,94%);margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:22px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+.schoolHome *{min-width:0;box-sizing:border-box}
+.schoolHome :is(h1,h2,h3,p){margin:0;font-family:inherit;line-height:1.3;color:inherit}
+.schoolHome h2{font-size:clamp(21px,3vw,26px);letter-spacing:-.035em;font-weight:760}
+.schoolHome h3{font-size:17px;margin-block:14px 8px}
+.schoolHome p{margin-top:9px;line-height:1.55}
+.schoolHero,.schoolPaper,.schoolLink,.schoolEnd,.schoolHome #term-analysis{padding:clamp(17px,3.3vw,32px);border:1px solid #1a2a4a12;border-radius:22px;background:white;box-shadow:0 7px 22px #1a2a4a0b,0 2px 4px #1a2a4a07}
+.schoolHero,.schoolHome #term-analysis,.portalEntryPage .portalEntryBrand{color:white;background:linear-gradient(115deg,#1a2a4a 25%,#0f766e);box-shadow:0 12px 26px #1a2a4a26}
+.schoolHero{background:radial-gradient(circle at 100% 130%,transparent 28%,#7dd4b019 28.2%,transparent 28.5%,transparent 33%,#7dd4b026 33.2%,transparent 33.5%),linear-gradient(115deg,#1a2a4a 25%,#0f766e)}
+.schoolTop,.schoolTop a,.schoolGreeting,.schoolEnd,.schoolTags,.schoolDuty>summary,div.schoolDuty,details.schoolDuty>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.schoolTop a{color:white;text-decoration:none;justify-content:flex-start;font-size:clamp(14px,2.3vw,20px);font-weight:700;line-height:1.22;letter-spacing:-.02em}
+.schoolTop img,.portalEntryPage .portalEntryBrand img{flex:none;width:clamp(44px,7vw,60px);height:auto;aspect-ratio:1;background:white;padding:4px;border-radius:14px;object-fit:contain}
+.schoolTop small,.schoolEnd small,.portalEntryPage .portalEntryBrand small{display:block;font-size:13px;font-weight:600;margin-top:5px;letter-spacing:.01em}
+.schoolTop small,.schoolGreeting p,.portalEntryPage .portalEntryBrand small{color:#7dd4b0}
+.schoolHome :is(button,select,summary){min-height:46px;cursor:pointer;max-width:100%}
+.schoolHome button,.portalEntryPage .portalAuthForm .primaryButton{border-radius:12px;border:0;padding:10px 16px;background:#0f766e;color:white;font:700 15px/1.3 system-ui;flex:none}
+.schoolTop button,.schoolHome #term-analysis button{background:#edf8f4;color:#1a2a4a}
+.schoolGreeting{margin-top:20px;padding-top:19px;border-top:1px solid #edf8f440}
+.schoolGreeting img{width:60px;height:60px;object-fit:cover;border-radius:50%;border:2px solid #7dd4b0;flex:none}
+.schoolGreeting p{font-weight:600;margin:0 0 4px}
+.schoolHero h1{color:white;font-size:clamp(24px,4.1vw,38px);letter-spacing:-.035em;line-height:1.15}
+.schoolTags{flex-wrap:wrap;justify-content:flex-start;margin-top:17px;gap:7px}
+.schoolTags span,.schoolState{border-radius:24px;padding:6px 12px;background:#edf8f41a;border:1px solid #edf8f447;font-size:13px;font-weight:650}
+.schoolTags span:first-child,.schoolState.isOpen{background:#7dd4b0;color:#1a2a4a}
+.schoolState{background:#edf8f4;color:#1a2a4a;flex:none}
+.schoolHint,.schoolCopy,.schoolEnd small{color:#1a2a4ad6;font-size:15px}
+.schoolHome summary{padding:12px 0;font-weight:650}
+.schoolPaper details,.schoolPaper div.schoolDuty{border-top:1px solid #1a2a4a1a;margin-top:10px}
+.schoolPaper div.schoolDuty{padding-top:13px}
+.schoolDuty>summary:before{content:'+';color:#0f766e;font-size:22px}
+.schoolDuty[open]>summary:before{content:'−'}
+.schoolDuty>summary span:first-child{flex:1}
+.schoolDuty>summary::-webkit-details-marker{display:none}
+details.schoolDuty>div{padding:9px 12px;font-size:14px;background:#edf8f4}
+.schoolGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:14px}
+.schoolLink{display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-rows:auto 1fr auto;gap:10px 14px;text-decoration:none;color:#1a2a4a;align-items:center}
+.schoolLink strong{font-size:19px;line-height:1.25;letter-spacing:-.025em}
+.schoolIcon{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#edf8f4;color:#0f766e}
+.schoolIcon svg{width:26px;height:26px}
+.schoolOpen,.schoolCopy{grid-column:1/-1;align-self:start}
+.schoolOpen{color:#0f766e;font-weight:720;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #1a2a4a14;padding-top:8px}
+.schoolOpen span{font-size:22px}
+.schoolLink:hover{border-color:#0f766e;box-shadow:0 8px 22px #0f766e21}
+.schoolHome :focus-visible{outline:3px solid #7dd4b0;outline-offset:3px}
+.schoolHome #term-analysis{margin:0;scroll-margin-top:16px}
+.schoolHome #term-analysis .staffPortalSectionHeading :is(h2,p){color:white}
+.schoolHome .schoolPast :is(h3,summary,p,summary span){color:#1a2a4a}
+.schoolHome .schoolPast>div{margin:0;padding:0;border:none}
+.schoolEnd{flex-wrap:wrap}
+.schoolEnd>div{flex:1 1 150px}
+.portalSignInPage.portalEntryPage{background:#edf8f4!important}
+.portalEntryPage .portalEntryBrand{border-radius:18px;padding:16px}
+.portalEntryPage .portalEntryBrand strong{color:white}
+.portalEntryPage .portalAuthForm .primaryButton{min-height:50px}
+@media(min-width:660px){.schoolGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.schoolHome{gap:26px}.schoolLink{padding:24px}.schoolGreeting img{width:76px;height:76px}}
+@media(max-width:420px){.schoolTop,.schoolTop a,.schoolDuty>summary,div.schoolDuty{gap:8px}.schoolTop button{padding:8px 10px;font-size:13px}.schoolGreeting img{width:46px;height:46px}.schoolDuty{font-size:14px}.schoolTags span,.schoolState{font-size:12px;padding:5px 9px}.schoolHome select{font-size:16px;width:100%}}

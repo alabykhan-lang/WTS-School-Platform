@@ -4,6 +4,7 @@ import "./globals.css";
 import "./public-pass.css";
 import "./workspace.css";
 import "./assistant.css";
+import "./school-home.css";
 import { FloatingWhatsApp } from "./_components/FloatingWhatsApp";
 import { SiteFooter } from "./_components/SiteFooter";
 import { SiteHeader } from "./_components/SiteHeader";

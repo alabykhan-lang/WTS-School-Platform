@@ -149,7 +149,7 @@ function AnalysisRows({ items, teacher }: { items: Analysis[]; teacher: string }
   })}</ul>;
 }
 
-export function TermAnalysis({ status, detail, initialTeacher = "" }: { status: SchoolStatus | null; detail?: string; initialTeacher?: string }) {
+export function TermAnalysis({ status, detail, historyIntro, initialTeacher = "" }: { historyIntro?: React.ReactNode; status: SchoolStatus | null; detail?: string; initialTeacher?: string }) {
   const [teacher, setTeacher] = useState(initialTeacher);
   const [directory, setDirectory] = useState<{ canViewAll: boolean; teachers: Teacher[] }>({ canViewAll: false, teachers: [] });
   const [result, setResult] = useState<{ teacher: string; payload: Payload } | null>(null);
@@ -209,7 +209,7 @@ export function TermAnalysis({ status, detail, initialTeacher = "" }: { status: 
   const selected = data?.analyses.find((item) => analysisKey(item) === detail);
   const dashboardUrl = `/workspace${teacher ? `?teacher=${encodeURIComponent(teacher)}` : ""}#term-analysis`;
 
-  return <section id="term-analysis" className={`staffPortalSection ${styles.section}`} aria-labelledby="term-analysis-heading">
+  return <><section id="term-analysis" className={`staffPortalSection ${styles.section}`} aria-labelledby="term-analysis-heading">
     {detail !== undefined ? <Link className={styles.backLink} href={dashboardUrl}>← My Term Analysis</Link> : null}
     <div className="staffPortalSectionHeading"><div><p className="staffPortalKicker">RESULTS AND PROGRESS</p><h2 id="term-analysis-heading">{detail !== undefined ? "Term analysis details" : "My Term Analysis"}</h2></div><p>{detail !== undefined ? "Your full report and guidance. Read-only and updated as marks become available." : "Select a subject or class to open its full analysis."}</p></div>
     <div className={styles.toolbar}>
@@ -228,8 +228,11 @@ export function TermAnalysis({ status, detail, initialTeacher = "" }: { status: 
           <h3 className={styles.groupHeading}>Current term · {status.academic_session} · {termLabel(status.term)}</h3>
           {current.length ? <AnalysisRows items={current} teacher={teacher} /> : <p className={styles.empty}>No current-term analysis is available yet. Assigned subjects and classes will appear as their analysis becomes available.</p>}
         </>}
-        <div className={styles.history}><h3 className={styles.groupHeading}>{status ? "Previous sessions and terms" : "Sessions and terms"}</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisRows items={group.items} teacher={teacher} /></details>) : <p className={styles.refreshNote}>No other term analysis is available.</p>}</div>
+
       </>}
     </> : !loading && !error ? <p className={styles.empty}>No analysis is available yet.</p> : null}
-  </section>;
+  </section>
+  {historyIntro}
+  {historyIntro && status && data && <section className="schoolPaper schoolPast">{teacher && <p>Analyses for {selectedName || "selected teacher"}</p>}<div className={styles.history}><h3 className={styles.groupHeading}>{status ? "Past term analyses" : "Term analyses"}</h3>{historyGroups.length ? historyGroups.map((group) => <details key={JSON.stringify([group.session, group.term])}><summary>{group.session} · {termLabel(group.term)} <span>({group.items.length} {group.items.length === 1 ? "analysis" : "analyses"})</span></summary><AnalysisRows items={group.items} teacher={teacher} /></details>) : <p className={styles.refreshNote}>No other term analysis is available.</p>}</div></section>}
+  </>;
 }

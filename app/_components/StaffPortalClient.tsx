@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
+import { DutyCard, DutyHistory, SchoolLink, Notices, useDuties } from "./SchoolHome";
+import { useResumptionStatus } from "./ResumptionStatus";
 import { classDisplayLabel } from "../../data/class-display";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getModuleLaunchUrl } from "../../data/portal-config";
@@ -121,32 +122,6 @@ function hasAny(values: Set<string>, ...items: string[]) {
   return items.some((item) => values.has(item));
 }
 
-function ModuleAction({
-  href,
-  title,
-  description,
-  icon,
-  onLaunch,
-}: {
-  href?: string;
-  title: string;
-  description: string;
-  icon: string;
-  onLaunch?: () => void;
-}) {
-  if (!href) return null;
-  return (
-    <a className="staffPortalAction" href={href} onClick={() => onLaunch?.()}>
-      <span className="staffPortalActionIcon" aria-hidden="true">{icon}</span>
-      <span>
-        <strong>{title}</strong>
-        <small>{description}</small>
-      </span>
-      <span className="staffPortalActionArrow" aria-hidden="true">→</span>
-    </a>
-  );
-}
-
 export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: string; analysisTeacher?: string }) {
   const status = useResumptionStatus();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -159,6 +134,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
 
+  const view = useDuties(status,authenticated && analysisDetail===undefined);
   async function refresh() {
     currentRequest.current?.abort();
     const controller = new AbortController();
@@ -232,6 +208,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     return {
       results: developer || appCodes.has("results") || institutionalModules.results === true,
       centralRegistry: true,
+      assistant: developer || workspace?.management_access === true,
+      attendance: hasAny(roleCodes,"developer") && (appCodes.has("attendance") || institutionalModules.attendance===true),
       roleNames: unique(roleNames),
     };
   }, [workspace]);
@@ -249,6 +227,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     };
     return {
       results: withPortalOrigin(resultsUrl),
+      attendance: withPortalOrigin(getModuleLaunchUrl("attendance")),
       centralRegistry: withPortalOrigin(centralRegistryUrl),
     };
   }, [portalOrigin]);
@@ -280,20 +259,9 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const summary = workspace.summary;
   const person = summary?.person || workspace.person || {};
   const fullName = person.full_name || "Way to Success staff member";
-  const classAssignments = summary?.class_teacher?.assignments || [];
-  const subjectAssignments = summary?.subject_teacher?.assignments || summary?.subject_assignments || [];
-  // A scope row is one subject-to-class responsibility. The dashboard must
-  // distinguish the number of subjects from the number of class allocations:
-  // one subject can legitimately appear in more than one class.
-  const subjectCount = unique(subjectAssignments.map((assignment) => normalizedDutyValue(assignment.subject_name || assignment.display_name))).length;
-  const subjectClassCount = subjectAssignments.filter((assignment) => normalizedDutyValue(assignment.class_key || assignment.class_name || assignment.display_name)).length;
   const portfolios = (person.portfolios || workspace.person?.portfolios || []).filter((item) => !item.assignment_status || item.assignment_status === "active");
   const portfolioNames = unique(portfolios.map((item) => item.name || item.office_name || item.portfolio_name || ""));
   const designation = portfolioNames[0] || person.designation || person.staff_category || access.roleNames[0] || "School staff";
-  const classTeacherVisible = classAssignments.length > 0;
-  const subjectTeacherVisible = Boolean(summary?.subject_teacher?.available || subjectAssignments.length);
-  const hasActions = Boolean((access.results && launchUrls.results) || (access.centralRegistry && launchUrls.centralRegistry));
-
   function launchModule(label: string) {
     setTimeout(() => {
       setLaunching(`Opening ${label}\u2026`);
@@ -302,81 +270,28 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
   return (
     <>
-    <main id="main-content" className="staffPortalPage" data-staff-portal-ready="true">
-      <div className="staffPortalShell">
-        <header className="staffPortalHeader">
-          <Link className="staffPortalBrand" href="/workspace">
-            <img src="/images/logo.webp" alt="Way to Success Standard Schools logo" />
-            <span><strong>Staff Portal</strong><small>Way to Success Standard Schools</small></span>
-          </Link>
+    <main id="main-content" className="staffPortalPage schoolSurface" data-staff-portal-ready="true">
+      <div className="schoolHome">
+        <header className="schoolHero">
+          <div className="schoolTop"><Link href="/workspace"><img src="/images/logo.webp" alt="" width="58" height="58"/><span>Way to Success Standard Schools<small>Staff Portal</small></span></Link><button type="button" onClick={()=>void signOut()}>Sign out</button></div>
+          <div id="profile" className="schoolGreeting"><div><p>{greeting}</p><h1>{fullName}</h1></div>{person.photo_url && <img src={person.photo_url} alt=""/>}</div>
+          <div className="schoolTags"><span>{designation}</span>{status && <span>{status.academic_session} · {status.term}</span>}
+            {status?.today ? <span>Resumption is today — 2nd Term</span> : status && !status.switched && status.days>0 ? <span>2nd Term in {status.days} {status.days===1?"day":"days"}</span>:null}
+          </div>
         </header>
-
-        {analysisDetail === undefined ? <section id="overview" className="staffPortalWelcome">
-          <div className="staffPortalWelcomeCopy">
-            <p className="eyebrow">STAFF PORTAL</p>
-            <h1>{greeting}, {firstName(fullName)}.</h1>
-            <p className="staffPortalLead">This is your one school entry point. Open the authorised service you need from here; your Staff Portal sign-in carries across without another module password.</p>
-            <ResumptionStatus status={status} />
-          </div>
-          <aside id="profile" className="staffPortalProfileCard" aria-label="Your staff profile">
-            <div className="staffPortalAvatar">
-              {person.photo_url ? <img src={person.photo_url} alt={`${fullName} profile`} /> : <span>{initials(fullName)}</span>}
-            </div>
-            <div className="staffPortalProfileMain">
-              <p className="staffPortalKicker">YOUR PROFILE</p>
-              <h2>{fullName}</h2>
-              <p>{designation}</p>
-            </div>
-            <dl className="staffPortalProfileFacts">
-              <div><dt>Staff number</dt><dd>{person.staff_number || "Not provided"}</dd></div>
-              <div><dt>Account</dt><dd>{readable(person.employment_status || person.registration_status, "Active")}</dd></div>
-            </dl>
-          </aside>
-        </section> : null}
-
-        {analysisDetail === undefined ? <><section id="duties" className="staffPortalSection" aria-labelledby="duties-heading">
-          <div className="staffPortalSectionHeading">
-            <div><p className="staffPortalKicker">YOUR CURRENT DUTIES</p><h2 id="duties-heading">What you are responsible for.</h2></div>
-            <p>These assignments come from the school’s central records and change when authorised management updates your portfolio.</p>
-          </div>
-          <div className="staffPortalDutyGrid">
-            <article className="staffPortalDutyCard staffPortalDutyCard--portfolio">
-              <span className="staffPortalDutyIcon" aria-hidden="true">P</span>
-              <p className="staffPortalKicker">PORTFOLIO</p>
-              <h3>{designation}</h3>
-              {portfolioNames.length ? <ul>{portfolioNames.map((name) => <li key={name}>{name}</li>)}</ul> : <p>{access.roleNames.length ? access.roleNames.join(" · ") : "Your designated school duty"}</p>}
-            </article>
-            {classTeacherVisible ? <article className="staffPortalDutyCard">
-              <span className="staffPortalDutyIcon" aria-hidden="true">C</span>
-              <p className="staffPortalKicker">CLASS TEACHER</p>
-              <h3>{classAssignments.length === 1 ? "1 class" : `${classAssignments.length} classes`}</h3>
-              <ul>{classAssignments.map((assignment, index) => <li key={`${assignment.class_key || assignment.display_name || "class"}-${index}`}>{classDisplayLabel(assignment.class_key, assignment.class_name || assignment.display_name)}</li>)}</ul>
-            </article> : null}
-            <article className="staffPortalDutyCard">
-              <span className="staffPortalDutyIcon" aria-hidden="true">S</span>
-              <p className="staffPortalKicker">SUBJECT TEACHER</p>
-              {subjectTeacherVisible ? <><h3>{subjectCount ? `${subjectCount} subject${subjectCount === 1 ? "" : "s"}` : "Assigned"}</h3><p className="staffPortalDutyMeta">{subjectClassCount ? `${subjectClassCount} class${subjectClassCount === 1 ? "" : "es"}` : "No class allocation recorded"}</p><ul>{subjectAssignments.map((assignment, index) => <li key={`${assignment.class_key || "class"}-${assignment.subject_index || index}-${index}`}>{assignment.subject_name || assignment.display_name || "Subject"}{assignment.class_name || assignment.class_key ? <small> · {classDisplayLabel(assignment.class_key, assignment.class_name)}</small> : null}</li>)}</ul></> : <p className="staffPortalDutyEmpty">No subject-teacher assignment is currently recorded.</p>}
-            </article>
-          </div>
-        </section>
-
-        <TermAnalysis status={status} initialTeacher={analysisTeacher} />
-
-        <section id="school-actions" className="staffPortalSection staffPortalActionsSection" aria-labelledby="actions-heading">
-          <div className="staffPortalSectionHeading">
-            <div><p className="staffPortalKicker">SCHOOL MODULES</p><h2 id="actions-heading">Choose where you need to work.</h2></div>
-            <p>Only services authorised for this account are shown. Every action below opens through the same Staff Portal session.</p>
-          </div>
-          {hasActions ? <div className="staffPortalActionGrid">
-            {access.results ? <ModuleAction href={launchUrls.results} title="Results System" description="Enter, review and manage authorised academic results." icon="R" onLaunch={() => launchModule("Results System")} /> : null}
-            {access.centralRegistry ? <ModuleAction href={launchUrls.centralRegistry} title="Central Registry" description="Use authorised student, staff, allocation and academic records." icon="C" onLaunch={() => launchModule("Central Registry")} /> : null}
-          </div> : <p className="staffPortalEmptyAction">Your authorised school actions will appear here after management assigns them to your account.</p>}
-          <div className="staffPortalProfileReminder"><span aria-hidden="true">i</span><p><strong>Need a profile change?</strong> Your Staff Portal profile is controlled by authorised school management.</p></div>
-        </section></> : null}
-
-        {analysisDetail !== undefined ? <TermAnalysis status={status} detail={analysisDetail} initialTeacher={analysisTeacher} /> : null}
-
-        <footer className="staffPortalFooter"><span>Way to Success Staff Portal</span>{status && <span>{status.academic_session} · {readable(status.term)}</span>}<button type="button" onClick={() => void signOut()}>Sign out</button></footer>
+        {analysisDetail===undefined ? <>
+          <DutyCard view={view} calendar={!!status}/>
+          <section id="school-actions"><h2>Choose where to go</h2><div className="schoolGrid">
+            {access.results && <SchoolLink href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule}/>}
+            {access.centralRegistry && <SchoolLink href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and staff records. Admit new pupils, update guardian phone numbers, and manage allocations." launch={launchModule}/>}
+            <SchoolLink href="#term-analysis" icon="analysis" title="My Term Analysis" description="How your subjects performed this term — averages, best pupils and completion, term by term."/>
+            {access.assistant && <SchoolLink href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly."/>}
+            {access.attendance && <SchoolLink href={launchUrls.attendance} icon="attendance" title="Attendance" description="Review school attendance and daily registers." launch={launchModule}/>}
+          </div></section>
+          <TermAnalysis status={status} initialTeacher={analysisTeacher} historyIntro={<DutyHistory view={view}/>}/>
+          <Notices/>
+        </> : <TermAnalysis status={status} detail={analysisDetail} initialTeacher={analysisTeacher}/>}
+        <footer className="schoolEnd"><div><strong>{fullName}</strong><small>{designation}{person.staff_number && ` · ${person.staff_number}`}</small></div><button type="button" onClick={()=>void signOut()}>Sign out</button></footer>
       </div>
       {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
     </main>
