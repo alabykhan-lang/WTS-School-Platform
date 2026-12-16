@@ -1,17 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { DutyCard, DutyHistory, SchoolLink, Notices, useDuties } from "./SchoolHome";
-import { useResumptionStatus } from "./ResumptionStatus";
-import { classDisplayLabel } from "../../data/class-display";
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, MoreHorizontal, Bot } from "lucide-react";
+import { DutyCard, DutyHistory, ModuleCard, Notices, useDuties } from "./SchoolHome";
+import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { getModuleLaunchUrl } from "../../data/portal-config";
 import { TermAnalysis } from "./TermAnalysis";
 
-type WorkspaceGrant = {
-  app_code?: string;
-  permissions?: string[];
-  valid_until?: string | null;
+type WorkspaceGrant = { app_code?: string; permissions?: string[]; valid_until?: string | null };
+
+type PortfolioAssignment = {
+  assignment_id?: string;
+  portfolio_code?: string;
+  portfolio_name?: string | null;
+  name?: string | null;
+  office_name?: string | null;
+  assignment_status?: string;
+  access_template_code?: string | null;
 };
 
 type WorkspacePerson = {
@@ -26,37 +33,10 @@ type WorkspacePerson = {
   portfolios?: PortfolioAssignment[];
 };
 
-type PortfolioAssignment = {
-  assignment_id?: string;
-  portfolio_code?: string;
-  portfolio_name?: string | null;
-  name?: string | null;
-  office_name?: string | null;
-  assignment_status?: string;
-  access_template_code?: string | null;
-};
-
-type ClassAssignment = {
-  class_key?: string;
-  class_name?: string | null;
-  display_name?: string | null;
-};
-
-type SubjectAssignment = {
-  class_key?: string;
-  class_name?: string | null;
-  display_name?: string | null;
-  subject_index?: number;
-  subject_name?: string | null;
-};
-
 type WorkspaceSummary = {
   person?: WorkspacePerson;
   institutional_authority?: { active?: boolean; classification?: string };
   academic_context?: { session?: string | null; term?: string | null };
-  class_teacher?: { available?: boolean; assignments?: ClassAssignment[] };
-  subject_teacher?: { available?: boolean; assignments?: SubjectAssignment[] };
-  subject_assignments?: SubjectAssignment[];
 };
 
 type Workspace = {
@@ -69,6 +49,16 @@ type Workspace = {
   institutional_modules?: Record<string, boolean>;
   management_access?: boolean;
 };
+
+type Tab = "home" | "duties" | "analysis" | "history" | "notices";
+
+const TABS: { id: Tab; label: string; Icon: typeof Home }[] = [
+  { id: "home", label: "Home", Icon: Home },
+  { id: "duties", label: "Duties", Icon: ClipboardList },
+  { id: "analysis", label: "Analysis", Icon: BarChart3 },
+  { id: "history", label: "History", Icon: HistoryIcon },
+  { id: "notices", label: "Notices", Icon: Bell },
+];
 
 const resultsUrl = getModuleLaunchUrl("results");
 const centralRegistryUrl = getModuleLaunchUrl("centralRegistry");
@@ -97,29 +87,16 @@ async function readWorkspace(signal: AbortSignal) {
   return payload as Workspace;
 }
 
-function firstName(name: string) {
-  return name.trim().split(/\s+/).filter(Boolean)[0] || "there";
-}
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "WTS";
-}
-
-function readable(value: string | null | undefined, fallback = "Not provided") {
-  if (!value) return fallback;
-  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
 function unique(values: string[]) {
   return [...new Set(values.filter(Boolean))];
 }
 
-function normalizedDutyValue(value: string | null | undefined) {
-  return String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
-
 function hasAny(values: Set<string>, ...items: string[]) {
   return items.some((item) => values.has(item));
+}
+
+function termLabel(value: string) {
+  return value.replaceAll("_", " ");
 }
 
 export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { analysisDetail?: string; analysisTeacher?: string }) {
@@ -133,8 +110,10 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [launching, setLaunching] = useState("");
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
+  const [tab, setTab] = useState<Tab>(analysisDetail !== undefined ? "analysis" : "home");
 
-  const view = useDuties(status,authenticated && analysisDetail===undefined);
+  const view = useDuties(status, authenticated && analysisDetail === undefined);
+
   async function refresh() {
     currentRequest.current?.abort();
     const controller = new AbortController();
@@ -171,6 +150,10 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") window.scrollTo(0, 0);
+  }, [tab]);
+
   async function signOut() {
     setAuthenticated(false);
     setWorkspace(null);
@@ -204,12 +187,17 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       || workspace?.management_access === true
       || institutionalModules.system_administration === true
       || hasAny(permissions, "access.manage", "central_registry.administer", "staff_management.administer", "system_administration.administer");
-
+    const classification = String(authority?.classification || "").toLowerCase();
+    const active = authority?.active === true;
+    const portfolios = (workspace?.person?.portfolios || workspace?.summary?.person?.portfolios || [])
+      .filter((item) => !item.assignment_status || item.assignment_status === "active");
     return {
       results: developer || appCodes.has("results") || institutionalModules.results === true,
       centralRegistry: true,
-      assistant: developer || workspace?.management_access === true,
-      attendance: hasAny(roleCodes,"developer") && (appCodes.has("attendance") || institutionalModules.attendance===true),
+      // Owner ruling: School Assistant is only for the Proprietor and the Vice Principal.
+      assistant: (active && classification === "proprietor")
+        || portfolios.some((item) => /^vice principal$/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim())),
+      management,
       roleNames: unique(roleNames),
     };
   }, [workspace]);
@@ -226,9 +214,9 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       }
     };
     return {
-      results: withPortalOrigin(resultsUrl),
+      results: withPortalOrigin(resultsUrl) || resultsUrl,
+      centralRegistry: withPortalOrigin(centralRegistryUrl) || centralRegistryUrl,
       attendance: withPortalOrigin(getModuleLaunchUrl("attendance")),
-      centralRegistry: withPortalOrigin(centralRegistryUrl),
     };
   }, [portalOrigin]);
 
@@ -262,44 +250,125 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const portfolios = (person.portfolios || workspace.person?.portfolios || []).filter((item) => !item.assignment_status || item.assignment_status === "active");
   const portfolioNames = unique(portfolios.map((item) => item.name || item.office_name || item.portfolio_name || ""));
   const designation = portfolioNames[0] || person.designation || person.staff_category || access.roleNames[0] || "School staff";
+  const assistantAllowed = access.assistant;
+
   function launchModule(label: string) {
-    setTimeout(() => {
-      setLaunching(`Opening ${label}\u2026`);
-    }, 50);
+    setTimeout(() => { setLaunching(`Opening ${label}\u2026`); }, 50);
   }
+
+  const initial = fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "WTS";
 
   return (
     <>
-    <main id="main-content" className="staffPortalPage schoolSurface" data-staff-portal-ready="true">
-      <div className="schoolHome">
-        <header className="schoolHero">
-          <div className="schoolTop"><Link href="/workspace"><img src="/images/logo.webp" alt="" width="58" height="58"/><span>Way to Success Standard Schools<small>Staff Portal</small></span></Link><button type="button" onClick={()=>void signOut()}>Sign out</button></div>
-          <div id="profile" className="schoolGreeting"><div><p>{greeting}</p><h1>{fullName}</h1></div>{person.photo_url && <img src={person.photo_url} alt=""/>}</div>
-          <div className="schoolTags"><span>{designation}</span>{status && <span>{status.academic_session} · {status.term}</span>}
-            {status?.today ? <span>Resumption is today — 2nd Term</span> : status && !status.switched && status.days>0 ? <span>2nd Term in {status.days} {status.days===1?"day":"days"}</span>:null}
+      <main id="main-content" className="staffPortalPage schoolSurface" data-staff-portal-ready="true">
+        <div className="sp-shell">
+          <header className="sp-header">
+            <div className="sp-header-top">
+              <Link className="sp-brand" href="/workspace" aria-label="Way to Success Standard Schools Staff Portal">
+                <span className="sp-crest"><img src="/images/logo.webp" alt="" width="48" height="48" /></span>
+                <span className="sp-brand-text"><strong>Way to Success</strong><small>STANDARD SCHOOLS</small></span>
+              </Link>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button className="sp-icon-btn" type="button" aria-label="Open menu"><Menu size={20} aria-hidden /></button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content className="sp-menu" align="end" sideOffset={8}>
+                    <DropdownMenu.Label className="sp-menu-label">{fullName}{person.staff_number ? ` · ${person.staff_number}` : ""}</DropdownMenu.Label>
+                    {TABS.map((item) => (
+                      <DropdownMenu.Item key={item.id} className="sp-menu-item" onSelect={() => setTab(item.id)}>
+                        <item.Icon size={16} aria-hidden /> {item.label}
+                      </DropdownMenu.Item>
+                    ))}
+                    <DropdownMenu.Separator className="sp-menu-sep" />
+                    <DropdownMenu.Item className="sp-menu-item sp-danger" onSelect={() => void signOut()}>
+                      <LogOut size={16} aria-hidden /> Sign out
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </div>
+            <div className="sp-greet" id="profile">
+              <p>{greeting},</p>
+              <h1>{fullName}</h1>
+            </div>
+            <div className="sp-badges">
+              <span className="sp-chip sp-chip-role">{designation}</span>
+              {status && <span className="sp-chip">{status.academic_session} · {termLabel(status.term)}</span>}
+              {status?.today
+                ? <span className="sp-chip sp-chip-count">Resumption is today — 2nd Term</span>
+                : status && !status.switched && status.days > 0
+                  ? <span className="sp-chip sp-chip-count">2nd Term in {status.days} {status.days === 1 ? "day" : "days"}</span>
+                  : null}
+            </div>
+            <div className="sr-only"><ResumptionStatus status={status} /></div>
+          </header>
+
+          <nav className="sp-tabs" role="tablist" aria-label="Staff Portal sections">
+            {TABS.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} aria-controls={`sp-panel-${item.id}`}
+                className={`sp-tab ${tab === item.id ? "is-active" : ""}`} onClick={() => setTab(item.id)}>
+                <item.Icon size={17} strokeWidth={1.8} aria-hidden /> {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="sp-panel" id={`sp-panel-${tab}`} role="tabpanel">
+            {tab === "home" && (
+              <section className="sp-home" aria-labelledby="home-heading">
+                <div className="sp-section-head">
+                  <p className="sp-eyebrow">WELCOME</p>
+                  <h2 id="home-heading">Choose where to go</h2>
+                </div>
+                <div className="sp-modules">
+                  {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule} />}
+                  {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and staff records. Admit new pupils, update guardian phone numbers, and manage allocations." launch={launchModule} />}
+                  {assistantAllowed && <ModuleCard href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly." />}
+                </div>
+              </section>
+            )}
+            {tab === "duties" && <DutyCard view={view} calendar={!!status} />}
+            {tab === "analysis" && <TermAnalysis status={status} mode={analysisDetail === undefined ? "current" : "both"} detail={analysisDetail} initialTeacher={analysisTeacher} />}
+            {tab === "history" && (
+              <div className="sp-stack">
+                <DutyHistory view={view} />
+                <TermAnalysis status={status} mode="history" initialTeacher={analysisTeacher} />
+              </div>
+            )}
+            {tab === "notices" && <Notices />}
           </div>
-        </header>
-        {analysisDetail===undefined ? <>
-          <DutyCard view={view} calendar={!!status}/>
-          <section id="school-actions"><h2>Choose where to go</h2><div className="schoolGrid">
-            {access.results && <SchoolLink href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule}/>}
-            {access.centralRegistry && <SchoolLink href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and staff records. Admit new pupils, update guardian phone numbers, and manage allocations." launch={launchModule}/>}
-            <SchoolLink href="#term-analysis" icon="analysis" title="My Term Analysis" description="How your subjects performed this term — averages, best pupils and completion, term by term."/>
-            {access.assistant && <SchoolLink href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly."/>}
-            {access.attendance && <SchoolLink href={launchUrls.attendance} icon="attendance" title="Attendance" description="Review school attendance and daily registers." launch={launchModule}/>}
-          </div></section>
-          <TermAnalysis status={status} initialTeacher={analysisTeacher} historyIntro={<DutyHistory view={view}/>}/>
-          <Notices/>
-        </> : <TermAnalysis status={status} detail={analysisDetail} initialTeacher={analysisTeacher}/>}
-        <footer className="schoolEnd"><div><strong>{fullName}</strong><small>{designation}{person.staff_number && ` · ${person.staff_number}`}</small></div><button type="button" onClick={()=>void signOut()}>Sign out</button></footer>
-      </div>
-      {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
-    </main>
-    <nav className="wts-global-portal-nav">
-      <a href="/portal">Dashboard</a>
-      <a href={launchUrls.centralRegistry || centralRegistryUrl || "https://wts-central-registry.vercel.app/?sso=1&handoff=20261020a"} onClick={() => launchModule("Central Registry")}>Registry</a>
-      <a href={launchUrls.results || resultsUrl || "https://wts-result-system.vercel.app/portal_core.html?sso=1&handoff=20261020a"} onClick={() => launchModule("Results System")}>Results</a>
-    </nav>
+
+          <footer className="sp-foot">
+            <span>{fullName} · {designation}</span>
+            <button className="sp-btn sp-btn-ghost" type="button" onClick={() => void signOut()}><LogOut size={15} aria-hidden /> Sign out</button>
+          </footer>
+        </div>
+
+        {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
+      </main>
+
+      <nav className="sp-bottom" aria-label="Quick navigation">
+        <button type="button" className={`sp-bottom-item ${tab === "home" ? "is-active" : ""}`} onClick={() => setTab("home")}><Home size={20} aria-hidden /><span>Home</span></button>
+        {access.results && <a className="sp-bottom-item" href={launchUrls.results} onClick={() => launchModule("Results Portal")}><BarChart3 size={20} aria-hidden /><span>Results</span></a>}
+        {access.centralRegistry && <a className="sp-bottom-item" href={launchUrls.centralRegistry} onClick={() => launchModule("Central Registry")}><ClipboardList size={20} aria-hidden /><span>Registry</span></a>}
+        {assistantAllowed && <Link className="sp-bottom-item" href="/assistant"><Bot size={20} aria-hidden /><span>Assistant</span></Link>}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button type="button" className={`sp-bottom-item ${tab === "home" ? "" : "is-active"}`} aria-label="More sections" aria-expanded={undefined}><MoreHorizontal size={20} aria-hidden /><span>More</span></button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="sp-menu sp-menu-up" align="end" side="top" sideOffset={10}>
+              {TABS.map((item) => (
+                <DropdownMenu.Item key={item.id} className="sp-menu-item" onSelect={() => setTab(item.id)}>
+                  <item.Icon size={16} aria-hidden /> {item.label}
+                </DropdownMenu.Item>
+              ))}
+              <DropdownMenu.Separator className="sp-menu-sep" />
+              <DropdownMenu.Item className="sp-menu-item sp-danger" onSelect={() => void signOut()}><LogOut size={16} aria-hidden /> Sign out</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </nav>
     </>
   );
 }

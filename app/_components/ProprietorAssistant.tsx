@@ -86,7 +86,7 @@ const ERRORS: Record<string, string> = {
   ASSISTANT_MODEL_NOT_AVAILABLE: "That model name is too long or invalid.",
   STAFF_SESSION_REQUIRED: "Your sign-in expired. Reload the page and sign in again.",
   STAFF_SESSION_NOT_ACTIVE: "Your sign-in expired. Reload the page and sign in again.",
-  PROPRIETOR_ACCESS_REQUIRED: "This account does not have proprietor or developer access.",
+  PROPRIETOR_ACCESS_REQUIRED: "School Assistant is available to the Proprietor and Vice Principal only.",
   STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
   ACCOUNT_NOT_ACTIVE: "No password is set on this account yet. Use Forgot Password on the sign-in page with your staff email and the school key, then sign in with the new one.",
   ACCOUNT_TEMPORARILY_LOCKED: "This account is locked after failed attempts. It unlocks on its own, or set a new password in Forgot Password.",

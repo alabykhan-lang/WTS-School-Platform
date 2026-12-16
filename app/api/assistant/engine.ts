@@ -125,18 +125,29 @@ export function sha256(value: string) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-export function assertProprietor(context: Record<string, unknown>) {
+export async function assertProprietor(context: Record<string, unknown>, current?: { id: string; secret: string }) {
   const authority = (context.institutional_authority || {}) as Record<string, unknown>;
   const summary = (context.summary || {}) as Record<string, unknown>;
   const summaryAuthority = (summary.institutional_authority || {}) as Record<string, unknown>;
   const classification = String(authority.classification || summaryAuthority.classification || "").toLowerCase();
   const active = authority.active === true || summaryAuthority.active === true;
-  const roles = Array.isArray(context.roles) ? context.roles : [];
-  const roleText = roles.map((role) => typeof role === "object" && role ? `${(role as Record<string, unknown>).role_code || ""} ${(role as Record<string, unknown>).role_name || ""}` : "").join(" ").toLowerCase();
-  const allowed = (active && ["system_owner", "proprietor"].includes(classification))
-    || context.management_access === true
-    || /system[_ -]?owner|proprietor|developer/.test(roleText);
-  if (!allowed) throw new IdentityApiError("PROPRIETOR_ACCESS_REQUIRED", 403);
+  // Owner ruling: the School Assistant is for the Proprietor and the Vice Principal only.
+  if (active && classification === "proprietor") return;
+  if (current) {
+    const portfolios = await callPrivilegedRpc<{ ok?: boolean; portfolios?: Array<Record<string, unknown>> }>("school_profile_portfolios_read", {
+      p_session_id: current.id,
+      p_session_secret: current.secret,
+      p_target_type: "staff",
+      p_class_key: null,
+      p_student_id: null,
+      p_academic_session: null,
+      p_term: null,
+    }, 4000).catch(() => null);
+    const rows = portfolios?.ok && Array.isArray(portfolios.portfolios) ? portfolios.portfolios : [];
+    const vicePrincipal = rows.some((item) => /^vice principal$/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim()));
+    if (vicePrincipal) return;
+  }
+  throw new IdentityApiError("PROPRIETOR_ACCESS_REQUIRED", 403);
 }
 
 export async function currentSession(request: Request): Promise<CurrentSession> {
@@ -164,7 +175,7 @@ export async function currentSession(request: Request): Promise<CurrentSession> 
     context = await readContext();
   }
   if (!context?.ok) throw new IdentityApiError(String(context?.code || "STAFF_SESSION_NOT_ACTIVE"), 401);
-  assertProprietor(context);
+  await assertProprietor(context, current);
   const calendar = await callPrivilegedRpc<{ academic_session: string; term: string }>("school_resumption_status", {}, 5000).catch(() => null);
   context.academic_context = calendar?.academic_session && calendar.term
     ? { ...((context.academic_context || {}) as Record<string, unknown>), session: calendar.academic_session, term: calendar.term }
