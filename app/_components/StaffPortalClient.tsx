@@ -324,6 +324,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                   {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule} />}
                   {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and student records. Admit new pupils and students, update guardian phone numbers, and manage allocations." launch={launchModule} />}
                   {assistantAllowed && <ModuleCard href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly." />}
+                  <ModuleCard href="/exams" icon="exams" title="Examination Collation Centre" description="Submit CA1, CA2 and Exam questions, track deadlines, and collate examination papers." />
                 </div>
               </section>
             )}

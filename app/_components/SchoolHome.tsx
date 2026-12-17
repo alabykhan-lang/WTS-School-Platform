@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BarChart3, FolderOpen, Bot, ArrowUpRight, RefreshCw } from "lucide-react";
+import { BarChart3, FolderOpen, Bot, ArrowUpRight, RefreshCw, FileText } from "lucide-react";
 import type { SchoolStatus } from "./ResumptionStatus";
 import { classDisplayLabel } from "../../data/class-display";
 import { getIndexablePublicNewsItems } from "../../data/news";
@@ -89,7 +89,7 @@ export function Notices() {
   );
 }
 
-const moduleIcon = { results: BarChart3, registry: FolderOpen, assistant: Bot } as const;
+const moduleIcon = { results: BarChart3, registry: FolderOpen, assistant: Bot, exams: FileText } as const;
 
 export function ModuleCard({ href, title, description, icon, launch }: { href?: string; title: string; description: string; icon: keyof typeof moduleIcon; launch?: (label: string) => void }) {
   if (!href) return null;

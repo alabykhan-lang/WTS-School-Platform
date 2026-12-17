@@ -29,6 +29,14 @@ function serviceKey() {
   return SUPABASE_KEY;
 }
 
+export async function storageRequest(path: string, init: RequestInit = {}) {
+  const key = serviceKey();
+  const headers = new Headers(init.headers);
+  headers.set("apikey", key);
+  headers.set("Authorization", `Bearer ${key}`);
+  return fetch(`${SUPABASE_URL}/storage/v1/${path}`, { ...init, headers, cache: "no-store" });
+}
+
 export function noStoreHeaders() {
   return {
     "Cache-Control": "no-store, max-age=0",
