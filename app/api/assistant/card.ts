@@ -179,7 +179,7 @@ export function renderCard(data: CardData): string {
       + `<div style="font-size:9pt;font-weight:700">${esc(data.session)}</div>`
       + `</td>`
       + `<td colspan="2" style="padding:7px 12px;background:${MINT};${P}">`
-      + `<div style="font-size:10pt;font-weight:700;color:${NAVY}">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">${esc(s.name)}</span></div>`
+      + `<div style="font-size:10pt;font-weight:700;color:${NAVY}">NAME OF ${/^(jss|ss)/i.test(String(data.classKey || "")) ? "STUDENT" : "PUPIL"}: <span style="font-size:11pt;text-transform:uppercase">${esc(s.name)}</span></div>`
       + `<div style="margin-top:4px;display:flex;gap:20px;font-size:9pt">`
       + `<span><strong>GENDER:</strong> ${esc(s.gender || "--")}</span>`
       + `<span><strong>CLASS:</strong> ${esc(data.dept)}</span>`
@@ -190,9 +190,10 @@ export function renderCard(data: CardData): string {
   }
 
   if (show("showSummary")) {
+    const person = /^(jss|ss)/i.test(String(data.classKey || "")) ? "student" : "pupil";
     h += `<table style="width:100%;border-collapse:collapse;border-bottom:1px solid ${BORDER};font-size:8pt"><tr>`
-      + `<td style="padding:4px 8px;border:1px solid ${BORDER}">No. of students: <strong>${data.count}</strong></td>`
-      + `<td style="padding:4px 8px;border:1px solid ${BORDER}">Student avg: <strong>${data.studentAvg !== "" ? data.studentAvg : "--"}</strong></td>`
+      + `<td style="padding:4px 8px;border:1px solid ${BORDER}">No. of ${person}s: <strong>${data.count}</strong></td>`
+      + `<td style="padding:4px 8px;border:1px solid ${BORDER}">${person} avg: <strong>${data.studentAvg !== "" ? data.studentAvg : "--"}</strong></td>`
       + `<td style="padding:4px 8px;border:1px solid ${BORDER}">Class avg: <strong>${data.classAvg !== "" ? data.classAvg : "--"}</strong></td>`
       + `<td style="padding:4px 8px;border:1px solid ${BORDER}">Overall total: <strong>${data.grand !== "" ? data.grand : "--"}</strong></td>`
       + `</tr><tr>`

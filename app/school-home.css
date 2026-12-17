@@ -26,14 +26,14 @@
   color: var(--ink);
   font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   min-height: 100dvh;
-  padding: 0 0 calc(88px + env(safe-area-inset-bottom)) !important;
+  padding: 0 0 calc(96px + env(safe-area-inset-bottom)) !important;
   overflow-x: clip;
 }
 .staffPortalPage.schoolSurface * { box-sizing: border-box; min-width: 0; }
 .sp-shell { width: min(1080px, 100%); margin: 0 auto; padding: 0 var(--sp-4); }
 .sp-shell :is(h1, h2, h3, p) { margin: 0; font-family: inherit; }
 .sp-shell :is(button, summary, a) { -webkit-tap-highlight-color: transparent; }
-.sp-shell :focus-visible, .sp-bottom :focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
+.sp-shell :focus-visible, .sp-dock :focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
 .sp-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--deep); }
 
 /* Header */
@@ -161,16 +161,26 @@ details.sp-duty[open] { border-color: var(--teal); }
 .sp-menu-sep { height: 1px; margin: 6px 0; background: var(--line); }
 @keyframes sp-pop { from { opacity: 0; transform: scale(.97) translateY(4px); } to { opacity: 1; transform: none; } }
 
-/* Bottom navigation — mobile */
-.sp-bottom {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, .96); backdrop-filter: blur(12px);
-  border-top: 1px solid var(--line); box-shadow: 0 -4px 20px rgba(26, 42, 74, .07);
+/* Shared module dock — Dashboard | Registry | Results (same dock on all portals). */
+.sp-dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+  display: flex; align-items: stretch;
+  height: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: #1a2a4a; border-top: 1px solid rgba(125, 212, 176, .4);
+  box-shadow: 0 -4px 20px rgba(26, 42, 74, .2); box-sizing: border-box; color: #edf8f4;
 }
-.sp-bottom-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; padding: 4px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; text-decoration: none; cursor: pointer; }
-.sp-bottom-item.is-active { color: var(--deep); background: var(--mint); }
+.sp-dock-item {
+  flex: 1; min-width: 0; min-height: 44px; margin: 7px 5px;
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  border-radius: 999px; color: #edf8f4; text-decoration: none;
+  font: 600 13px/1.2 inherit;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sp-dock-item svg { width: 19px; height: 19px; flex: none; }
+.sp-dock-item:active { background: rgba(125, 212, 176, .18); }
+.sp-dock-item[aria-current="page"] { background: #7dd4b0; color: #1a2a4a; font-weight: 700; }
+.sp-dock-item:focus-visible { outline: 2px solid #7dd4b0; outline-offset: -3px; }
 
 /* Term analysis inside the light tabbed surface */
 .staffPortalPage.schoolSurface .sp-analysis { background: var(--surface) !important; color: var(--ink) !important; border: 1px solid var(--line); border-radius: 20px; padding: var(--sp-5) !important; box-shadow: var(--shadow-sm); }
@@ -205,8 +215,7 @@ details.sp-duty[open] { border-color: var(--teal); }
   .sp-card { padding: var(--sp-5); }
   .sp-header { margin-top: var(--sp-5); padding: var(--sp-5) var(--sp-6) var(--sp-5); }
   .sp-greet { margin-top: var(--sp-5); }
-  .staffPortalPage.schoolSurface { padding-bottom: var(--sp-6) !important; }
-  .sp-bottom { display: none; }
+  .staffPortalPage.schoolSurface { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
   .sp-modules { grid-template-columns: 1fr; }
   .sp-module { padding: var(--sp-4) var(--sp-5); }
 }
@@ -223,7 +232,7 @@ details.sp-duty[open] { border-color: var(--teal); }
   .sp-module-copy span { font-size: 12.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .staffPortalPage.schoolSurface *, .sp-bottom * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .staffPortalPage.schoolSurface *, .sp-dock * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .sp-module:hover { transform: none; }
 }
 

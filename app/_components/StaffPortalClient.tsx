@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, MoreHorizontal, Bot } from "lucide-react";
+import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, LayoutDashboard, FolderOpen } from "lucide-react";
 import { DutyCard, DutyHistory, ModuleCard, Notices, useDuties } from "./SchoolHome";
 import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { getModuleLaunchUrl } from "../../data/portal-config";
@@ -322,7 +322,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                 </div>
                 <div className="sp-modules">
                   {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule} />}
-                  {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and staff records. Admit new pupils, update guardian phone numbers, and manage allocations." launch={launchModule} />}
+                  {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and student records. Admit new pupils and students, update guardian phone numbers, and manage allocations." launch={launchModule} />}
                   {assistantAllowed && <ModuleCard href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly." />}
                 </div>
               </section>
@@ -347,27 +347,10 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
         {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
       </main>
 
-      <nav className="sp-bottom" aria-label="Quick navigation">
-        <button type="button" className={`sp-bottom-item ${tab === "home" ? "is-active" : ""}`} onClick={() => setTab("home")}><Home size={20} aria-hidden /><span>Home</span></button>
-        {access.results && <a className="sp-bottom-item" href={launchUrls.results} onClick={() => launchModule("Results Portal")}><BarChart3 size={20} aria-hidden /><span>Results</span></a>}
-        {access.centralRegistry && <a className="sp-bottom-item" href={launchUrls.centralRegistry} onClick={() => launchModule("Central Registry")}><ClipboardList size={20} aria-hidden /><span>Registry</span></a>}
-        {assistantAllowed && <Link className="sp-bottom-item" href="/assistant"><Bot size={20} aria-hidden /><span>Assistant</span></Link>}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <button type="button" className={`sp-bottom-item ${tab === "home" ? "" : "is-active"}`} aria-label="More sections" aria-expanded={undefined}><MoreHorizontal size={20} aria-hidden /><span>More</span></button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content className="sp-menu sp-menu-up" align="end" side="top" sideOffset={10}>
-              {TABS.map((item) => (
-                <DropdownMenu.Item key={item.id} className="sp-menu-item" onSelect={() => setTab(item.id)}>
-                  <item.Icon size={16} aria-hidden /> {item.label}
-                </DropdownMenu.Item>
-              ))}
-              <DropdownMenu.Separator className="sp-menu-sep" />
-              <DropdownMenu.Item className="sp-menu-item sp-danger" onSelect={() => void signOut()}><LogOut size={16} aria-hidden /> Sign out</DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+      <nav className="sp-dock" aria-label="School modules">
+        <a className="sp-dock-item" href="/workspace" aria-current="page"><LayoutDashboard size={19} aria-hidden /><span>Dashboard</span></a>
+        {access.centralRegistry && <a className="sp-dock-item" href={launchUrls.centralRegistry} onClick={() => launchModule("Central Registry")}><FolderOpen size={19} aria-hidden /><span>Registry</span></a>}
+        {access.results && <a className="sp-dock-item" href={launchUrls.results} onClick={() => launchModule("Results Portal")}><BarChart3 size={19} aria-hidden /><span>Results</span></a>}
       </nav>
     </>
   );

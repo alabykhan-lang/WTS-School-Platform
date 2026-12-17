@@ -59,10 +59,15 @@ function updatedLabel(value: string) {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
 }
 
-function StudentList({ title, students }: { title: string; students: StudentScore[] }) {
+function learnerWords(classKey?: string) {
+  const secondary = /^(jss|ss)/i.test(String(classKey || ""));
+  return { one: secondary ? "student" : "pupil", many: secondary ? "students" : "pupils", Many: secondary ? "Students" : "Pupils" };
+}
+
+function StudentList({ title, students, emptyText }: { title: string; students: StudentScore[]; emptyText?: string }) {
   return <div className={styles.students}>
     <h5>{title}</h5>
-    {students.length ? <ul>{students.map((student, index) => <li key={`${student.name}-${index}`}><span>{student.name}</span><strong>{number(student.score)} / 100</strong></li>)}</ul> : <p>No students listed yet.</p>}
+    {students.length ? <ul>{students.map((student, index) => <li key={`${student.name}-${index}`}><span>{student.name}</span><strong>{number(student.score)} / 100</strong></li>)}</ul> : <p>{emptyText || "No students listed yet."}</p>}
   </div>;
 }
 
@@ -79,6 +84,7 @@ function isPartialAnalysis(item: Analysis) {
 }
 
 function AnalysisCard({ item }: { item: Analysis }) {
+  const words = learnerWords(item.class_key);
   const a = item.analysis;
   const isClass = item.kind === "class";
   const ready = a.complete > 0;
@@ -100,9 +106,9 @@ function AnalysisCard({ item }: { item: Analysis }) {
       <div><p className={styles.kicker}>{isClass ? "Class teacher · Full class overview" : "Subject teacher"}</p><h4>{isClass ? classDisplayLabel(item.class_key, a.class_name) : a.subject_name || "Subject analysis"}</h4>{!isClass ? <p>{classDisplayLabel(item.class_key, a.class_name)}</p> : null}</div>
       <span className={`${styles.badge} ${!ready || partial ? styles.pending : ""}`}>{!ready ? "Pending marks" : partial ? "Partial analysis" : rosterCount(a) == null ? "Coverage not verified" : "Available"}</span>
     </div>
-    <p className={styles.readiness}>Roster: {roster == null ? "unavailable" : roster} · Recorded: {a.recorded} · Completed: {a.complete} {roster == null ? "· Coverage not verified" : ""} {isClass ? "students included in the overview" : "with complete marks"}.</p>
-    {!isClass ? <p className={styles.note}>A complete result needs CA1, CA2, CA3 and exam marks. A recorded zero counts as a mark.</p> : <p className={styles.notice}>Each student’s class score is their average across completed subjects only. {incomplete || !ready ? "This full class overview is incomplete; missing subject results can change averages, pass rates and rankings." : "Check subject coverage below before comparing students; their averages may cover different sets of subjects."}</p>}
-    {!ready ? <p className={styles.notice}>Analysis is pending. No complete {isClass ? "subject results are available for this overview" : "student results are available"} yet. This view updates automatically as CA and exam marks arrive from the Results System. There is nothing to fill in or submit here.</p> : <>
+    <p className={styles.readiness}>Roster: {roster == null ? "unavailable" : roster} · Recorded: {a.recorded} · Completed: {a.complete} {roster == null ? "· Coverage not verified" : ""} {isClass ? `${words.many} included in the overview` : "with complete marks"}.</p>
+    {!isClass ? <p className={styles.note}>A complete result needs CA1, CA2, CA3 and exam marks. A recorded zero counts as a mark.</p> : <p className={styles.notice}>Each {words.one}’s class score is their average across completed subjects only. {incomplete || !ready ? "This full class overview is incomplete; missing subject results can change averages, pass rates and rankings." : `Check subject coverage below before comparing ${words.many}; their averages may cover different sets of subjects.`}</p>}
+    {!ready ? <p className={styles.notice}>Analysis is pending. No complete {isClass ? "subject results are available for this overview" : `${words.one} results are available`} yet. This view updates automatically as CA and exam marks arrive from the Results System. There is nothing to fill in or submit here.</p> : <>
       <dl className={styles.metrics}>
         <div><dt>Average / 100</dt><dd>{number(a.average)}</dd></div>
         <div><dt>Pass rate</dt><dd>{number(a.pass_rate, "%")}</dd></div>
@@ -113,17 +119,17 @@ function AnalysisCard({ item }: { item: Analysis }) {
         {isClass && weakSubjects.length ? <p><strong>Subjects to review first:</strong> {weakSubjects.map((subject) => `${subject.subject_name} (average ${number(subject.average)} / 100; pass rate ${number(subject.pass_rate, "%")})`).join("; ")}. These have the lowest available averages. Meet their teachers to review students’ work, identify difficult topics and plan revision early next term.</p> : null}
         <p>{a.average == null ? "An average is not available yet." : `The ${isClass ? "class" : "subject"} average is ${number(a.average)} out of 100, ${a.average >= a.pass_mark ? "at or above" : "below"} the ${a.pass_mark}-mark pass threshold.`} {a.pass_rate == null ? "The pass rate is not available yet." : `${number(a.pass_rate, "%")} of students included in this analysis reached at least ${a.pass_mark} out of 100.`} {incomplete ? "These figures describe the results available so far and may change as remaining marks arrive." : "Use both the average and pass rate to judge overall performance; the average alone can hide students who need support."}</p>
         {!isClass ? <p>CA average: <strong>{number(a.ca_average)} / 30</strong>. Exam average: <strong>{number(a.exam_average)} / 70</strong>. {gap == null ? "Both averages are needed to compare CA and exam performance." : `On the same percentage scale, CA is ${number(caPercent, "%")} and exam performance is ${number(examPercent, "%")}. ${Math.abs(gap) < 1 ? "Performance is similar across both components. Continue balanced practice and feedback." : gap > 0 ? "Exam performance is weaker. Review exam scripts, practise timed responses and check how students apply learning independently." : "CA performance is weaker. Review ongoing assessment completion, provide regular practice and give prompt feedback."}`} These totals do not identify weak topics; use students’ actual work to plan targeted teaching.</p> : <p>Review subject coverage and performance together below. Prioritise subjects with low averages or pass rates, coordinate with their teachers, and check missing results before drawing conclusions about the whole class.</p>}
-        <p><strong>What to do next term or session:</strong> {belowPass.length ? "Start with the students below the pass mark. Review their work individually, plan short weekly revision sessions and check progress with a short assessment each fortnight." : support.length ? "Review the students with the lowest available scores for support needs, even where they have reached the pass mark. Revisit their difficult work early and check progress with short regular assessments." : "Review individual results before deciding who needs extra help."} Recognise the strongest results and offer more challenging work. Lists include students with tied scores.</p>
+        <p><strong>What to do next term or session:</strong> {belowPass.length ? "Start with the students below the pass mark. Review their work individually, plan short weekly revision sessions and check progress with a short assessment each fortnight." : support.length ? "Review the students with the lowest available scores for support needs, even where they have reached the pass mark. Revisit their difficult work early and check progress with short regular assessments." : "Review individual results before deciding who needs extra help."} Recognise the strongest results and offer more challenging work. Lists include {words.many} with tied scores.</p>
       </div>
       <div className={styles.studentGrid}>
-        <StudentList title="Strongest results" students={a.best_students || []} />
-        <StudentList title="Students to review for support" students={support} />
+        <StudentList title="Strongest results" students={a.best_students || []} emptyText={`No ${words.many} listed yet.`} />
+        <StudentList title={`${words.Many} to review for support`} students={support} emptyText={`No ${words.many} listed yet.`} />
       </div>
     </>}
     <p className={styles.note}>{roster == null ? "Roster unavailable: this saved analysis has no verified roster provenance. " : "Roster uses the current register, not a historical term register. "}Recorded means a student has a score row; completed means all four components are present for at least one included subject. Matching counts alone do not verify roster membership or full subject coverage.</p>
     {isClass ? <div className={styles.subjects}>
       <h5>Subject coverage and performance</h5>
-      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${classDisplayLabel(item.class_key, a.class_name)} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete students</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete}{roster == null ? "" : ` / ${roster}`}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
+      {subjects.length ? <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={`${classDisplayLabel(item.class_key, a.class_name)} subject performance`}><table><thead><tr><th scope="col">Subject</th><th scope="col">Complete {words.many}</th><th scope="col">Average / 100</th><th scope="col">Pass rate</th></tr></thead><tbody>{subjects.map((subject, index) => <tr key={`${subject.subject_name}-${index}`}><th scope="row">{subject.subject_name}</th><td>{subject.complete}{roster == null ? "" : ` / ${roster}`}</td><td>{subject.complete ? number(subject.average) : "—"}</td><td>{subject.complete ? number(subject.pass_rate, "%") : "—"}</td></tr>)}</tbody></table></div> : <p>Subject summaries are not available yet. The class overview is awaiting subject coverage.</p>}
     </div> : null}
     {updated ? <p className={styles.updated}>Analysis updated <time dateTime={item.updated_at}>{updated}</time></p> : null}
   </article>;
