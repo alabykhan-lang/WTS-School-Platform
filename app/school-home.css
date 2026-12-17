@@ -26,7 +26,7 @@
   color: var(--ink);
   font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   min-height: 100dvh;
-  padding: 0 0 calc(96px + env(safe-area-inset-bottom)) !important;
+  padding: 0 0 calc(124px + var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
   overflow-x: clip;
 }
 .staffPortalPage.schoolSurface * { box-sizing: border-box; min-width: 0; }
@@ -153,7 +153,7 @@ details.sp-duty[open] { border-color: var(--teal); }
 .sp-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); padding: var(--sp-2) 0; font-size: 13px; color: var(--muted); }
 
 /* Radix dropdown */
-.sp-menu { z-index: 1000; min-width: 216px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(26, 42, 74, .18); animation: sp-pop 160ms var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+.sp-menu { z-index: 2000; min-width: 216px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(26, 42, 74, .18); animation: sp-pop 160ms var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
 .sp-menu-label { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .sp-menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--navy); cursor: pointer; outline: none; user-select: none; }
 .sp-menu-item[data-highlighted] { background: var(--mint); color: var(--deep); }
@@ -165,8 +165,8 @@ details.sp-duty[open] { border-color: var(--teal); }
 .sp-dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
   display: flex; align-items: stretch;
-  height: calc(58px + env(safe-area-inset-bottom, 0px));
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  height: calc(58px + var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 0 var(--wts-safe-right, env(safe-area-inset-right, 0px)) var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--wts-safe-left, env(safe-area-inset-left, 0px));
   background: #1a2a4a; border-top: 1px solid rgba(125, 212, 176, .4);
   box-shadow: 0 -4px 20px rgba(26, 42, 74, .2); box-sizing: border-box; color: #edf8f4;
 }

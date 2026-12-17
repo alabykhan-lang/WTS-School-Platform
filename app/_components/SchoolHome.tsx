@@ -50,7 +50,7 @@ export function DutyCard({ view, calendar }: { view: ReturnType<typeof useDuties
         : <div className="sp-duty-list">
             {view.data.current.map(({ label, classKey, sheets }, i) => {
               const open = sheets.filter((x) => x.open).length;
-              const text = !sheets.length ? "Status unavailable" : open === 0 ? "Closed" : open === sheets.length ? "Open" : `${open} of ${sheets.length} open`;
+              const text = !sheets.length ? "Class duty" : open === 0 ? "Closed" : open === sheets.length ? "Open" : `${open} of ${sheets.length} open`;
               const state = !sheets.length ? "" : open === sheets.length ? "is-open" : open > 0 ? "is-partial" : "is-closed";
               const row = <><span className="sp-duty-title"><b>{label}</b><span>{classDisplayLabel(classKey)}</span></span><span className={`sp-pill ${state}`}>{text}</span></>;
               return sheets.length > 1

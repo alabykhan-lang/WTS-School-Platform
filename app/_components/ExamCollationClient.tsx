@@ -488,7 +488,7 @@ export function ExamCollationClient() {
             <div className="sp-badges">
               <span className="sp-chip sp-chip-role">{actor?.designation || "Staff"}</span>
               {actor && <span className="sp-chip">{actor.academic_session} · {actor.term}</span>}
-              {actor && <span className="sp-chip">{actor.is_management ? "Management" : actor.is_exam_officer ? "Exam Officer" : "Teacher"}</span>}
+              {actor && (actor.is_management || actor.is_exam_officer) && <span className="sp-chip">{actor.is_management ? "Management" : "Exam Officer"}</span>}
             </div>
           </header>
 
@@ -505,7 +505,7 @@ export function ExamCollationClient() {
                 <div className="ex-section-head">
                   <div>
                     <h2>My examination slots</h2>
-                    <p>Only your allocated class/subjects appear here. Each subject has CA1, CA2 and Exam — CA3 has no slot.</p>
+                    <p>Primary class teachers see all subjects of their class (shared when two teachers are allocated); secondary subject teachers see their allocated subjects. Each subject has CA1, CA2 and Exam — CA3 has no slot.</p>
                   </div>
                   <button type="button" className="ex-btn ex-btn-ghost ex-btn-small" onClick={() => void loadMe()}><RefreshCw size={14} aria-hidden /> Refresh</button>
                 </div>
@@ -614,7 +614,7 @@ export function ExamCollationClient() {
                 <div className="ex-section-head">
                   <div>
                     <h2>Collation Dashboard</h2>
-                    <p>Open accountability — who has submitted and who has not. Status only; question contents are not shown here.</p>
+                    <p>Open accountability — who has submitted and who has not. Primary subjects are counted under the class teacher(s); secondary subjects under the subject teacher. Status only; question contents are not shown here.</p>
                   </div>
                   <button type="button" className="ex-btn ex-btn-ghost ex-btn-small" onClick={() => void loadDashboard()}><RefreshCw size={14} aria-hidden /> Refresh</button>
                 </div>
