@@ -148,7 +148,7 @@ begin
       dl.deadline_at,
       s.id as submission_id, s.teacher_name, s.submitted_at, s.submitted_date_lagos,
       s.input_method, s.file_name, s.version, s.late, s.vetting_status, s.vetting_note,
-      s.unlocked, s.text_content,
+      s.unlocked, s.text_content, s.vetted_at,
       coalesce(
         (select p.full_name from public.staff_attendance_profiles p where p.central_person_id = s.vetted_by_person_id limit 1),
         case when s.vetted_by_person_id is not null then 'Management' end

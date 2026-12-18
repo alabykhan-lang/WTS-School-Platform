@@ -15,6 +15,20 @@ assert.match(sql, /cross join lateral unnest\(wts_internal\.exam_collation_categ
 assert.match(sql, /'code', 'CATEGORY_NOT_REQUIRED'/);
 assert.match(sql, /and s\.category = any\(wts_internal\.exam_collation_categories\(s\.class_key\)\)/);
 
+// exam_collation_me: every x.<field> read from the slots CTE must actually be selected by it.
+// A missing column (e.g. s.vetted_at) raises 42703 at runtime and the API answers 503.
+const meStart = sql.indexOf("create or replace function public.exam_collation_me(");
+const meEnd = sql.indexOf("create or replace function public.exam_collation_submit(");
+assert.ok(meStart > 0 && meEnd > meStart, "exam_collation_me block present");
+const meBlock = sql.slice(meStart, meEnd);
+const cteBlock = meBlock.slice(meBlock.indexOf("slots as ("), meBlock.indexOf("select coalesce(jsonb_agg"));
+const fromTeacherSubjects = new Set(["class_key", "class_label", "class_sort", "subject_index", "subject_name"]);
+for (const [, ref] of meBlock.matchAll(/\bx\.([a-z_]+)/g)) {
+  if (fromTeacherSubjects.has(ref)) continue;
+  assert.ok(new RegExp(`\\.${ref}\\b|as ${ref}\\b|\\b${ref},`).test(cteBlock), `exam_collation_me reads x.${ref} but the slots CTE does not select it`);
+}
+assert.match(cteBlock, /s\.unlocked, s\.text_content, s\.vetted_at,/, "slots CTE selects vetted_at");
+
 // Rule 2: class teacher sees the class (class_teacher_of) and only submits own secondary subjects.
 assert.match(sql, /'class_teacher_of', v_classes/);
 assert.match(sql, /'class_teacher_name', b\.class_teacher_name/);
