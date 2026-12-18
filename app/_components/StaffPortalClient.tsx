@@ -8,6 +8,7 @@ import { DutyCard, DutyHistory, ModuleCard, Notices, useDuties } from "./SchoolH
 import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { getModuleLaunchUrl } from "../../data/portal-config";
 import { TermAnalysis } from "./TermAnalysis";
+import { StaffAvatar, StaffProfileDialog } from "./StaffProfile";
 
 type WorkspaceGrant = { app_code?: string; permissions?: string[]; valid_until?: string | null };
 
@@ -111,6 +112,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
   const [tab, setTab] = useState<Tab>(analysisDetail !== undefined ? "analysis" : "home");
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const view = useDuties(status, authenticated && analysisDetail === undefined);
 
@@ -256,8 +258,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     setTimeout(() => { setLaunching(`Opening ${label}\u2026`); }, 50);
   }
 
-  const initial = fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "WTS";
-
   return (
     <>
       <main id="main-content" className="staffPortalPage schoolSurface" data-staff-portal-ready="true">
@@ -289,8 +289,13 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
               </DropdownMenu.Root>
             </div>
             <div className="sp-greet" id="profile">
-              <p>{greeting},</p>
-              <h1>{fullName}</h1>
+              <button className="sp-avatar-btn" type="button" onClick={() => setProfileOpen(true)} aria-label={`Open ${fullName} profile`} aria-haspopup="dialog">
+                <StaffAvatar name={fullName} photoUrl={person.photo_url} size="md" />
+              </button>
+              <div className="sp-greet-text">
+                <p>{greeting},</p>
+                <h1>{fullName}</h1>
+              </div>
             </div>
             <div className="sp-badges">
               <span className="sp-chip sp-chip-role">{designation}</span>
@@ -344,6 +349,18 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
             <button className="sp-btn sp-btn-ghost" type="button" onClick={() => void signOut()}><LogOut size={15} aria-hidden /> Sign out</button>
           </footer>
         </div>
+        <StaffProfileDialog
+          open={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          name={fullName}
+          designation={designation}
+          staffNumber={person.staff_number}
+          photoUrl={person.photo_url}
+          session={status?.academic_session}
+          term={status ? termLabel(status.term) : null}
+          roleLabel={access.roleNames.find((name) => name.toLowerCase() !== designation.toLowerCase()) || ""}
+          onSignOut={() => void signOut()}
+        />
 
         {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
       </main>

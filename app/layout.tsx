@@ -43,6 +43,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Let the on-screen keyboard shrink the layout viewport so sheet footers stay visible.
+  interactiveWidget: "resizes-content",
   themeColor: "#092746",
 };
 

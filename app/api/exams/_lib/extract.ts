@@ -20,6 +20,10 @@ export type WarningItem = { class_key: string; class_label: string; subject_inde
 
 const CATEGORIES = ["CA1", "CA2", "Exam"] as const;
 const keyOf = (classKey: string, subjectIndex: number, category: string) => `${classKey}:${subjectIndex}:${category}`;
+// Primary (Creche to Primary 5) submits Exam questions only; JSS 1 to SS 3 keep CA1, CA2 and Exam.
+export function categoriesForClass(classKey: string): readonly string[] {
+  return /^(jss|ss)/i.test(String(classKey || "")) ? CATEGORIES : ["Exam"];
+}
 
 function friendlySubject(subject: ExamSubject): ExamSubject {
   return { ...subject, class_label: classLabel(subject.class_key, subject.class_label), teacher_name: subject.teacher_name || null };
@@ -35,7 +39,7 @@ export function buildModel(data: ExamData) {
   const late: WarningItem[] = [];
   const seenUnallocated = new Set<string>();
   for (const subject of subjects) {
-    for (const category of CATEGORIES) {
+    for (const category of categoriesForClass(subject.class_key)) {
       const sub = subMap.get(keyOf(subject.class_key, subject.subject_index, category));
       if (!sub) {
         missing.push({ ...subject, category });
@@ -64,6 +68,7 @@ export function buildModel(data: ExamData) {
     level,
     title: LEVEL_TITLE[level],
     CA: {
+      applicable: level !== "Primary",
       subjects: subjects.filter((s) => levelGroup(s.class_key) === level).length,
       submissions: submissions.filter((s) => levelGroup(s.class_key) === level && (s.category === "CA1" || s.category === "CA2")).length,
       missing: missing.filter((m) => levelGroup(m.class_key) === level && (m.category === "CA1" || m.category === "CA2")).length,
@@ -71,6 +76,7 @@ export function buildModel(data: ExamData) {
       late: late.filter((p) => levelGroup(p.class_key) === level && (p.category === "CA1" || p.category === "CA2")).length,
     },
     Exam: {
+      applicable: true,
       subjects: subjects.filter((s) => levelGroup(s.class_key) === level).length,
       submissions: submissions.filter((s) => levelGroup(s.class_key) === level && s.category === "Exam").length,
       missing: missing.filter((m) => levelGroup(m.class_key) === level && m.category === "Exam").length,
@@ -141,12 +147,12 @@ function indexCell(subject: ExamSubject, category: string, subMap: Map<string, E
 async function documentHtml(data: ExamData, level: string, categoryGroup: "CA" | "Exam") {
   const model = buildModel(data);
   const subjects = model.subjects.filter((s) => levelGroup(s.class_key) === level);
-  const cats = categoryGroup === "CA" ? ["CA1", "CA2"] : ["Exam"];
+  const cats = level === "Primary" ? ["Exam"] : categoryGroup === "CA" ? ["CA1", "CA2"] : ["Exam"];
   const groupSubs = model.submissions.filter((s) => levelGroup(s.class_key) === level && cats.includes(s.category));
   const groupMissing = model.missing.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
   const groupPdf = model.pdfOnly.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
   const groupLate = model.late.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
-  const title = `${LEVEL_TITLE[level]} — ${categoryGroup === "CA" ? "Continuous Assessment (CA1 & CA2)" : "Examination"}`;
+  const title = `${LEVEL_TITLE[level]} — ${cats.length > 1 ? "Continuous Assessment (CA1 & CA2)" : "Examination"}`;
   const generated = formatLagosDateTime(new Date().toISOString());
   const headerCells = ["Class", "Subject", "Teacher", ...cats].map((label) => `<th>${escapeHtml(label)}</th>`).join("");
   const indexRows = subjects.map((subject) => `<tr>
@@ -199,6 +205,8 @@ export async function buildCollationZip(data: ExamData) {
   const included: string[] = [];
   for (const level of LEVEL_ORDER) {
     for (const catGroup of ["CA", "Exam"] as const) {
+      // Primary CA documents are removed: Primary submits Exam questions only.
+      if (level === "Primary" && catGroup === "CA") continue;
       const html = await documentHtml(data, level, catGroup);
       const output = await htmlToDocx(html, null, {
         orientation: "portrait",
@@ -221,6 +229,7 @@ export async function buildCollationZip(data: ExamData) {
     `${data.academic_session} · ${data.term}`,
     "",
     `Generated: ${formatLagosDateTime(new Date().toISOString())} (Africa/Lagos)`,
+    "Rule: Creche to Primary 5 submit Exam questions only (no Primary CA document). JSS 1 to SS 3 keep CA1, CA2 and Exam.",
     `Documents: ${included.join(", ")}`,
     "",
     `Missing submissions: ${model.missing.length}`,

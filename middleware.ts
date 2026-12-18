@@ -16,6 +16,8 @@ function isProtectedRoute(pathname: string) {
     || pathname.startsWith("/workspace/")
     || pathname === "/portal"
     || pathname.startsWith("/portal/")
+    || pathname === "/exams"
+    || pathname.startsWith("/exams/")
     || pathname === "/assistant"
     || pathname.startsWith("/assistant/");
 }

@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+const sql = await read("supabase/migrations/20261218090000_exam_collation_primary_exam_and_review.sql");
+const client = await read("app/_components/ExamCollationClient.tsx");
+const extract = await read("app/api/exams/_lib/extract.ts");
+const middleware = await read("middleware.ts");
+const sheet = await read("app/_components/StaffProfile.tsx");
+
+// Rule 1: Creche to Primary 5 submit Exam questions only; secondary keeps CA1, CA2 and Exam.
+assert.match(sql, /create or replace function wts_internal\.exam_collation_categories/);
+assert.match(sql, /then array\['CA1','CA2','Exam'\]\s*else array\['Exam'\]/);
+assert.match(sql, /cross join lateral unnest\(wts_internal\.exam_collation_categories\(m\.class_key\)\) as cat\(category\)/);
+assert.match(sql, /'code', 'CATEGORY_NOT_REQUIRED'/);
+assert.match(sql, /and s\.category = any\(wts_internal\.exam_collation_categories\(s\.class_key\)\)/);
+
+// Rule 2: class teacher sees the class (class_teacher_of) and only submits own secondary subjects.
+assert.match(sql, /'class_teacher_of', v_classes/);
+assert.match(sql, /'class_teacher_name', b\.class_teacher_name/);
+assert.match(sql, /join public\.school_classes cls on cls\.class_key = a\.class_key and coalesce\(cls\.stage_code,''\) <> 'secondary'/);
+
+// Rule 5: dashboard carries per-row categories + vetting status; returns are audited with the reason.
+assert.match(sql, /'categories', b\.categories/);
+assert.match(sql, /'history', hist/);
+assert.match(sql, /coalesce\(a\.detail ->> 'note', ''\)/);
+
+// Client: Primary copy, status-only wording for teachers, management-only contents, reject with reason.
+assert.match(client, /Exam questions only\./);
+assert.match(client, /Question contents open for management only/);
+assert.match(client, /Return with reason/);
+assert.match(client, /Approve \(Vet\)/);
+assert.match(client, /className="ex-progress"/);
+assert.match(client, /Submitted successfully/);
+
+// Rule 3: submit sheet uses the shared sticky-footer sheet, locks the page and guards the back button.
+assert.match(sheet, /sp-sheet-actions/);
+assert.match(sheet, /body\.style\.position = "fixed"/);
+assert.match(sheet, /history\.pushState\(\{ \.\.\.\(history\.state \|\| \{\}\), wtsSheet: true \}/);
+assert.match(sheet, /addEventListener\("popstate", handlePop\)/);
+assert.match(client, /className="sp-btn sp-btn-primary ex-submit-main"/);
+
+// Rule 6: upload uses XHR progress (no navigation) and errors stay in place with Retry.
+assert.match(client, /xhr\.upload\.onprogress/);
+assert.match(client, /xhr\.open\("POST", "\/api\/exams\/submit", true\)/);
+assert.match(client, />Retry<\/button>/);
+
+// Rule 4: profile picture on the home and exam headers.
+const home = await read("app/_components/StaffPortalClient.tsx");
+assert.match(home, /<StaffAvatar name=\{fullName\} photoUrl=\{person\.photo_url\}/);
+assert.match(home, /<StaffProfileDialog/);
+assert.match(client, /<StaffAvatar name=\{actor\?\.full_name\} photoUrl=\{actor\?\.photo_url\}/);
+
+// Extraction: Primary has no CA document.
+assert.match(extract, /export function categoriesForClass/);
+assert.match(extract, /if \(level === "Primary" && catGroup === "CA"\) continue;/);
+
+// /exams is a protected portal route (no public site header or footer on the Vercel host).
+assert.match(middleware, /pathname === "\/exams"/);
+
+console.log("exam-collation rules contract: ok");

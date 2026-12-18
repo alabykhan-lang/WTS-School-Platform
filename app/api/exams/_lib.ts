@@ -1,5 +1,5 @@
 import { callPrivilegedRpc, isSameOrigin, noStoreHeaders, storageRequest } from "../identity/_lib";
-import { workspaceSessionFromRequest } from "../workspace-session/_lib";
+import { workspaceSessionCookie, workspaceSessionFromRequest } from "../workspace-session/_lib";
 
 export type ExamSession = { id: string; secret: string };
 
@@ -15,12 +15,20 @@ export async function examRpc<T>(name: string, session: ExamSession, extra: Reco
   return callPrivilegedRpc<T>(name, { p_session_id: session.id, p_session_secret: session.secret, ...extra }, timeoutMs);
 }
 
-export function examJson(payload: unknown, status = 200) {
-  return Response.json(payload, { status, headers: noStore });
+// Every exam response re-issues the Staff Portal session cookie (like /api/workspace),
+// so a long upload or a slow phone network never drops the session mid-submission.
+export function examHeaders(session?: ExamSession | null, extra: Record<string, string> = {}) {
+  const headers: Record<string, string> = { ...noStore, ...extra };
+  if (session) headers["Set-Cookie"] = workspaceSessionCookie(session.id, session.secret);
+  return headers;
 }
 
-export function examFail(code: string, status = 400, extra: Record<string, unknown> = {}) {
-  return examJson({ ok: false, code, ...extra }, status);
+export function examJson(payload: unknown, status = 200, session?: ExamSession | null) {
+  return Response.json(payload, { status, headers: examHeaders(session) });
+}
+
+export function examFail(code: string, status = 400, extra: Record<string, unknown> = {}, session?: ExamSession | null) {
+  return examJson({ ok: false, code, ...extra }, status, session);
 }
 
 export function checkOrigin(request: Request) {

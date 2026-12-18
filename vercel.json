@@ -26,6 +26,9 @@
     }
   ],
   "functions": {
+    "app/api/exams/submit/route.ts": {
+      "maxDuration": 120
+    },
     "app/api/assistant/upload/route.ts": {
       "maxDuration": 120
     },
