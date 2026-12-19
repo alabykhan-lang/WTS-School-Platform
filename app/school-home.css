@@ -154,12 +154,12 @@ details.sp-duty[open] { border-color: var(--teal); }
 .sp-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); padding: var(--sp-2) 0; font-size: 13px; color: var(--muted); }
 
 /* Radix dropdown */
-.sp-menu { z-index: 2000; min-width: 216px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(26, 42, 74, .18); animation: sp-pop 160ms var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
-.sp-menu-label { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.sp-menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--navy); cursor: pointer; outline: none; user-select: none; }
-.sp-menu-item[data-highlighted] { background: var(--mint); color: var(--deep); }
+.sp-menu { z-index: 2000; min-width: 216px; padding: 6px; border: 1px solid var(--line, #d5e5df); border-radius: 14px; background: var(--surface, #ffffff); color: var(--navy, #1a2a4a); box-shadow: 0 12px 32px rgba(26, 42, 74, .22); animation: sp-pop 160ms var(--ease); transform-origin: var(--radix-dropdown-menu-content-transform-origin); --navy: #1a2a4a; --mint: #edf8f4; --deep: #0f766e; --line: #d5e5df; --surface: #ffffff; --muted: #4a6076; }
+.sp-menu-label { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; color: var(--muted, #4a6076); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.sp-menu-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--navy, #1a2a4a); cursor: pointer; outline: none; user-select: none; }
+.sp-menu-item[data-highlighted] { background: var(--mint, #edf8f4); color: var(--deep, #0f766e); }
 .sp-menu-item.sp-danger { color: #8a2f2f; }
-.sp-menu-sep { height: 1px; margin: 6px 0; background: var(--line); }
+.sp-menu-sep { height: 1px; margin: 6px 0; background: var(--line, #d5e5df); }
 @keyframes sp-pop { from { opacity: 0; transform: scale(.97) translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Shared module dock — Dashboard | Registry | Results (same dock on all portals). */

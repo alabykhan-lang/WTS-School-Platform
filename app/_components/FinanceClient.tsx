@@ -2623,8 +2623,6 @@ function SettingsScreen({ data, view, periodId, readOnly, onProceeded }: {
         <ProceedToNextTerm data={data} view={view} onProceeded={onProceeded} />
       )}
 
-      <BursarNames data={data} view={view} />
-
       <FinanceAccounts data={data} />
 
       <h2 className="mb-2 mt-8 text-lg font-bold">Two sites, three money handlers</h2>
@@ -2644,11 +2642,6 @@ function SettingsScreen({ data, view, periodId, readOnly, onProceeded }: {
         </p>
       </div>
 
-      <h2 className="mb-2 mt-8 text-lg font-bold">Pupils and students</h2>
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--dim)]">
-        <p><strong className="text-[var(--text)]">Live Central Registry roster · {data.pupils.length} pupils and students.</strong></p>
-        <p className="mt-2">Read live from the Central Registry — new admissions, name corrections, class changes and archiving appear here automatically. Every charge, payment and grace record is keyed to the pupil&rsquo;s Registry ID. Fee amounts ship at ₦0/unset until management sets the real ones above, so expected never shows fake debt. Saved payments can never be edited or deleted. Old balances from before this portal are not imported yet; that way will be found later.</p>
-      </div>
     </div>
   );
 }
@@ -2722,63 +2715,6 @@ function ProceedToNextTerm({ data, view, onProceeded }: { data: State; view: Per
     </section>
   );
 }
-
-/** The bursars' real names, editable; empty keeps the role label. */
-function BursarNames({ data, view }: { data: State; view: Person }) {
-  const invalidate = useInvalidate();
-  const [draft, setDraft] = useState<{ temporaryBursar: string; permanentBursar: string } | null>(null);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const names = draft ?? {
-    temporaryBursar: data.names.temporaryBursar, permanentBursar: data.names.permanentBursar,
-  };
-  const save = useMutation({
-    mutationFn: () => api.updateNames({ actingAs: view, ...names }),
-    onSuccess: () => { setDraft(null); setSaved(true); invalidate(); },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not save. Try again."),
-  });
-  const fields = [
-    ["temporaryBursar", "Temporary Site Bursar", "Creche to Primary 1"],
-    ["permanentBursar", "Permanent Site Bursar", "Primary 2 to SS3"],
-  ] as const;
-  const shown = fields;
-  return (
-    <div>
-      <h2 className="mb-1 mt-8 text-lg font-bold">Who handles the money</h2>
-      <p className="mb-2 text-sm text-[var(--dim)]">
-        Write a bursar&rsquo;s name and it replaces his label everywhere. Leave it empty to keep the label.
-      </p>
-      <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-        {shown.map(([key, role, classes]) => (
-          <label key={key} className="block border-b border-[var(--border)] px-4 py-3.5">
-            <span className="block font-bold">{role}</span>
-            <span className="block text-xs text-[var(--dim)]">{classes} · sees only his own site</span>
-            <input {...FIELDS.updateNames[key]} value={names[key]}
-              aria-label={`${role} name`} placeholder={role}
-              onChange={(e) => { setSaved(false); setDraft({ ...names, [key]: e.target.value }); }}
-              className="mt-2 h-12 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3.5 text-base outline-none" />
-          </label>
-        ))}
-        <div className="px-4 py-3.5">
-          <p className="font-bold">Proprietor · {data.names.proprietor}</p>
-          <p className="text-xs text-[var(--dim)]">Sees everything · records no money out</p>
-        </div>
-      </div>
-      {error && <p role="alert" className="mt-3 text-sm font-semibold text-[var(--unpaid-text)]">{error}</p>}
-      {saved && !draft && (
-        <p role="status" className="mt-3 flex items-center gap-1.5 text-sm font-bold text-[var(--paid-text)]">
-          <Check size={17} /> Names saved.
-        </p>
-      )}
-      <button type="button" disabled={!draft || save.isPending}
-        onClick={() => { setError(""); save.mutate(); }}
-        className="mt-3 min-h-12 w-full rounded-lg bg-[var(--navy)] font-bold text-white disabled:opacity-40">
-        {save.isPending ? "Saving…" : "Save names"}
-      </button>
-    </div>
-  );
-}
-
 
 /** Live-only: which staff accounts open finance, and as what. */
 function FinanceAccounts({ data }: { data: State }) {
