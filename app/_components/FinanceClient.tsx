@@ -277,18 +277,21 @@ export function FinanceClient() {
   const [cashDate, setCashDate] = useState(localToday());
   // Term being viewed for classes, balances and charges. Null = current.
   const [periodChoice, setPeriodChoice] = useState<number | null>(null);
+  // Proprietor oversight only: which site the whole finance portal is showing.
+  // "all" = All School (total); otherwise one site. Bursars stay locked to theirs.
+  const [siteChoice, setSiteChoice] = useState<"all" | Site>("all");
   const today = localToday();
   const full = query.data;
   const view: Person = full?.actor?.role === "temporary_bursar" ? "Temporary Site Bursar"
     : full?.actor?.role === "permanent_bursar" ? "Permanent Site Bursar" : "Proprietor";
   const site: Site | null = view === "Proprietor"
-    ? null
+    ? (siteChoice === "all" ? null : siteChoice)
     : view === "Temporary Site Bursar" ? "Temporary Site" : "Permanent Site";
   const data = full ? scopeData(full, site) : full;
   const periodId = full && periodChoice && full.periods.some((x) => x.id === periodChoice)
     ? periodChoice : full?.currentPeriodId ?? 0;
   const readOnly = !!full && periodId !== full.currentPeriodId;
-  const scopeKey = `${view}-${site ?? "all"}-${periodId}`;
+  const scopeKey = `${view}-${siteChoice}-${site ?? "all"}-${periodId}`;
   const changeScope = (next: () => void) => {
     next(); setClassName(null); setPupilId(null); setSheet(null); setPrintDoc(null);
   };
@@ -310,8 +313,6 @@ export function FinanceClient() {
 
   return (
     <div className={`fin-root min-h-screen bg-[var(--bg)] text-[var(--text)] ${printDoc ? "has-print-doc" : ""}`}>
-      <div className="h-[env(safe-area-inset-top)] bg-[var(--bg)]" aria-hidden="true" />
-
       {/* Desktop app shell: navy sidebar. The phone keeps its bottom nav. */}
       <nav aria-label="Finance"
         className="no-print fixed inset-y-0 left-0 z-30 hidden w-[228px] flex-col bg-[var(--navy)] px-3 py-8 text-white lg:flex">
@@ -322,6 +323,10 @@ export function FinanceClient() {
           <p className="mt-3 font-bold leading-tight">Way to Success Standard Schools</p>
           <p className="mt-0.5 text-xs font-semibold text-[var(--teal)]">Ifedapo Community, Ejigbo</p>
         </div>
+        <a href="/workspace"
+          className="mb-5 flex min-h-11 items-center gap-1.5 rounded-md border border-white/20 px-3 text-sm font-bold text-white hover:bg-white/10">
+          <ChevronLeft size={18} aria-hidden /> Staff Portal
+        </a>
         <div className="grid gap-1">
           {navItems.map(([key, label, Icon]) => (
             <button key={key} type="button" aria-current={tab === key ? "page" : undefined}
@@ -339,7 +344,14 @@ export function FinanceClient() {
         </p>
       </nav>
 
-      <main className="no-print mx-auto w-full max-w-[720px] px-4 pb-32 pt-4 sm:px-6 lg:ml-[228px] lg:max-w-[980px] lg:px-10 lg:pb-16 lg:pt-8">
+      <main className="fin-main no-print mx-auto w-full max-w-[720px] px-4 pb-32 pt-0 sm:px-6 lg:ml-[228px] lg:max-w-[980px] lg:px-10 lg:pb-16 lg:pt-0">
+        <div className="fin-topbar no-print -mx-4 mb-4 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)] px-4 pb-2 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+          <a href="/workspace"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md pr-2 text-[15px] font-bold text-[var(--navy)]">
+            <ChevronLeft size={20} aria-hidden /> Staff Portal
+          </a>
+          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--dim)]">School Finance</span>
+        </div>
         {query.isPending && (
           <div className="py-16 text-center">
             <span className="inline-flex rounded-xl border border-[var(--border)] bg-white p-2">
@@ -404,6 +416,9 @@ export function FinanceClient() {
                 {" · "}{periodLabel(full, periodId)}{readOnly ? " · read-only" : ""}
               </p>
             )}
+            {view === "Proprietor" && tab !== "settings" && (
+              <SiteSwitcher value={siteChoice} onChange={(next) => changeScope(() => setSiteChoice(next))} />
+            )}
             {tab === "today" && (
               <Today key={scopeKey} data={data} view={view} site={site}
                 today={today} setSheet={setSheet} openPupil={openPupil}
@@ -428,7 +443,7 @@ export function FinanceClient() {
         )}
       </main>
 
-      <nav aria-label="Finance" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] pb-safe lg:hidden">
+      <nav aria-label="Finance" className="fin-bottom-nav no-print fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] lg:hidden">
         <div className={`mx-auto grid max-w-[720px] ${view === "Proprietor" ? "grid-cols-4" : "grid-cols-3"}`}>
           {navItems.map(([key, label, Icon]) => (
             <button key={key} type="button" aria-current={tab === key ? "page" : undefined}
@@ -504,6 +519,38 @@ function AccountCard({ data }: { data: State }) {
             : "Permanent Site only — Primary 2 to SS3. The other site is not shown."}
         </p>
       )}
+    </section>
+  );
+}
+
+/** Proprietor only: choose the whole portal's view — All School, or one site. */
+function SiteSwitcher({ value, onChange }: { value: "all" | Site; onChange: (v: "all" | Site) => void }) {
+  const options: { key: "all" | Site; label: string; hint: string }[] = [
+    { key: "all", label: "All School", hint: "Both sites · total" },
+    { key: "Temporary Site", label: "Temporary Site", hint: "Creche–Primary 1" },
+    { key: "Permanent Site", label: "Permanent Site", hint: "Primary 2–SS3" },
+  ];
+  return (
+    <section aria-label="Site view" className="mb-5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+        <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--dim)]">Site view</h2>
+        <p className="text-xs text-[var(--dim)]">All School = Temporary Site + Permanent Site</p>
+      </div>
+      <div role="group" aria-label="Choose site view" className="mt-2 grid grid-cols-3 gap-1.5">
+        {options.map((o) => {
+          const active = value === o.key;
+          return (
+            <button key={o.key} type="button" aria-pressed={active}
+              onClick={() => onChange(o.key)}
+              className={`min-h-14 rounded-md border px-2 py-2 text-left text-sm font-bold leading-tight transition-colors ${
+                active ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+              }`}>
+              {o.label}
+              <span className={`mt-0.5 block text-[11px] font-medium ${active ? "text-white/70" : "text-[var(--dim)]"}`}>{o.hint}</span>
+            </button>
+          );
+        })}
+      </div>
     </section>
   );
 }
