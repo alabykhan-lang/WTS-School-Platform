@@ -112,9 +112,20 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
   const [tab, setTab] = useState<Tab>(analysisDetail !== undefined ? "analysis" : "home");
+  const [financeAccess, setFinanceAccess] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   const view = useDuties(status, authenticated && analysisDetail === undefined);
+
+  useEffect(() => {
+    if (!authenticated) { setFinanceAccess(false); return; }
+    let cancelled = false;
+    fetch("/api/finance", { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => { if (!cancelled) setFinanceAccess(Boolean(payload?.ok && payload?.role && payload.role !== "none")); })
+      .catch(() => { if (!cancelled) setFinanceAccess(false); });
+    return () => { cancelled = true; };
+  }, [authenticated]);
 
   async function refresh() {
     currentRequest.current?.abort();
@@ -330,6 +341,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                   {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and student records. Admit new pupils and students, update guardian phone numbers, and manage allocations." launch={launchModule} />}
                   {assistantAllowed && <ModuleCard href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly." />}
                   <ModuleCard href="/exams" icon="exams" title="Examination Collation Centre" description="Submit CA1, CA2 and Exam questions, track deadlines, and collate examination papers." />
+                  {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Record payments and money out, see today's records, class positions and the Cash Book." />}
                 </div>
               </section>
             )}
