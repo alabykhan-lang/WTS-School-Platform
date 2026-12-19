@@ -335,7 +335,7 @@ export function FinanceClient() {
           ))}
         </div>
         <p className="mt-auto px-3.5 text-xs leading-relaxed text-white/55">
-          Real pupils · test amounts.<br />Two sites, three money handlers.
+          Real pupils · amounts not set.<br />Two sites, three money handlers.
         </p>
       </nav>
 
@@ -650,6 +650,7 @@ function totals(data: State, pupilId: string, periodId: number) {
   const paid = termPaid + previousPaid;
   const balance = grace ? 0 : previous + due - paid;
   const status = grace ? "On grace"
+    : due === 0 && previous === 0 ? "Amounts not set yet"
     : balance <= 0 ? "Paid" : paid <= 0 ? "Not paid" : "Part-paid";
   return {
     grace, levelDue, carried, due, previous, previousPaid,
@@ -657,9 +658,9 @@ function totals(data: State, pupilId: string, periodId: number) {
   };
 }
 
-type ChargeStatus = "Fully paid" | "Part-paid" | "Not paid";
+type ChargeStatus = "Fully paid" | "Part-paid" | "Not paid" | "Amounts not set yet";
 const chargeStatus = (paid: number, amount: number): ChargeStatus =>
-  paid >= amount ? "Fully paid" : paid <= 0 ? "Not paid" : "Part-paid";
+  amount <= 0 ? "Amounts not set yet" : paid >= amount ? "Fully paid" : paid <= 0 ? "Not paid" : "Part-paid";
 
 /**
  * One class in one term, reconciled. Expected is the paying pupils times
@@ -754,7 +755,9 @@ function Choice<T extends string>({ label, options, value, onChange, labelFor }:
 }
 
 function StatusPill({ status }: { status: string }) {
-  const style = status === "On grace"
+  const style = status === "Amounts not set yet"
+    ? "bg-[var(--surface-alt)] text-[var(--dim)] border border-[var(--border)]"
+    : status === "On grace"
     ? "bg-[var(--bg)] text-[var(--accent)] border border-[var(--accent)]"
     : status === "Paid" || status === "Fully paid"
     ? "bg-[var(--paid-bg)] text-[var(--paid-text)]"
@@ -764,7 +767,14 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${style}`}>{status}</span>;
 }
 
-function TestBadge() {
+function amountsUnset(data: State, periodId: number, className?: string): boolean {
+  const rows = data.levelCharges.filter((l) => l.periodId === periodId && l.isOn
+    && (!className || l.level === levelFor(className)));
+  return rows.length === 0 || rows.every((l) => l.amount === 0);
+}
+
+function TestBadge({ data, periodId }: { data: State; periodId: number }) {
+  if (!amountsUnset(data, periodId)) return null;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--part-bg)] px-2.5 py-1 text-xs font-bold text-[var(--part-text)]">
       Real pupils · amounts not set
@@ -942,7 +952,7 @@ function Today({ data, view, site, today, setSheet, openPupil, goCash }: {
             {prettyDate(today)} · {periodLabel(data, data.currentPeriodId)} · {site ?? "All School — both sites"}
           </p>
         </div>
-        <TestBadge />
+        <TestBadge data={data} periodId={data.currentPeriodId} />
       </div>
 
       {/* KPI strip: one flat navy panel, figures divided by hairlines. */}
@@ -1067,7 +1077,7 @@ function Classes({ data, view, site, periodId, readOnly, className, setClassName
             {periodLabel(data, periodId)}{readOnly ? " · read-only" : ""} · {site ?? "All School — both sites"}
           </p>
         </div>
-        <TestBadge />
+        <TestBadge data={data} periodId={data.currentPeriodId} />
       </div>
       <div className="mt-4">
         <PupilSearch data={data} onPick={openPupil} label="Search pupils and students by name" periodId={periodId} />
@@ -1105,7 +1115,9 @@ function Classes({ data, view, site, periodId, readOnly, className, setClassName
                       {c.members.length > 0 && (
                         <>
                           <span className="mt-0.5 block text-sm text-[var(--dim)]">
-                            {c.fullyPaid} fully paid · {c.partPaid} part-paid · {c.notPaid} not paid
+                            {c.expected === 0
+                              ? "Amounts not set yet"
+                              : <>{c.fullyPaid} fully paid · {c.partPaid} part-paid · {c.notPaid} not paid</>}
                             {c.grace > 0 ? ` · ${c.grace} on grace` : ""}
                           </span>
                           <span className="money mt-0.5 block text-sm text-[var(--dim)]">
@@ -1120,12 +1132,12 @@ function Classes({ data, view, site, periodId, readOnly, className, setClassName
                         </>
                       )}
                     </span>
-                    {c.members.length > 0 && (
+                    {c.members.length > 0 && c.expected > 0 && (
                       <span className="money shrink-0 text-lg font-bold text-[var(--accent)]">{c.percent}%</span>
                     )}
                     <ChevronRight size={19} className="shrink-0 text-[var(--dim)]" />
                   </span>
-                  {c.members.length > 0 && (
+                  {c.members.length > 0 && c.expected > 0 && (
                     <span className="mt-2.5 block"><ProgressBar percent={c.percent} /></span>
                   )}
                 </button>
@@ -1157,15 +1169,21 @@ function ScopeTotal({ data, site, periodId, navy }: {
           </p>
           <p className="money mt-1 text-2xl font-bold">{naira(t.realised)}</p>
           <p className={`mt-0.5 text-xs ${dim}`}>
-            {t.members} {who} · {t.fullyPaid} fully paid · {t.partPaid} part-paid · {t.notPaid} not paid
+            {t.members} {who} · {t.expected === 0
+              ? "Amounts not set yet"
+              : <>{t.fullyPaid} fully paid · {t.partPaid} part-paid · {t.notPaid} not paid</>}
             {t.grace > 0 ? ` · ${t.grace} on grace` : ""}
           </p>
         </div>
-        <p className={`money text-xl font-bold ${navy ? "text-[var(--teal)]" : "text-[var(--accent)]"}`}>
-          {t.percent}%
-        </p>
+        {t.expected > 0 && (
+          <p className={`money text-xl font-bold ${navy ? "text-[var(--teal)]" : "text-[var(--accent)]"}`}>
+            {t.percent}%
+          </p>
+        )}
       </div>
-      <div className="px-4 pb-3.5 pt-3 sm:px-5"><ProgressBar percent={t.percent} onNavy={navy} /></div>
+      {t.expected > 0
+        ? <div className="px-4 pb-3.5 pt-3 sm:px-5"><ProgressBar percent={t.percent} onNavy={navy} /></div>
+        : <div className="pb-3.5" />}
       <div className={`grid grid-cols-2 divide-x border-t ${
         navy ? "divide-white/15 border-white/15" : "divide-[var(--border)] border-[var(--border)]"}`}>
         <div className="min-w-0 px-4 py-3 sm:px-5">
@@ -1225,7 +1243,9 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
     : c.rows
       .map(({ pupil, t }) => ({
         pupil, paid: t.paid, due: t.previous + t.due, balance: t.balance,
-        status: t.grace ? "On grace" : t.balance <= 0 ? "Fully paid" : t.status,
+        status: t.grace ? "On grace"
+          : t.due === 0 && t.previous === 0 ? "Amounts not set yet"
+          : t.balance <= 0 ? "Fully paid" : t.status,
         note: t.grace ? t.grace.category
           : t.previous > 0 ? `previous ${naira(t.previous)} · this term ${naira(t.due)}` : "",
       }))
@@ -1246,12 +1266,21 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
           <h1 className="text-2xl font-bold tracking-tight">{className}</h1>
           <p className="text-sm text-[var(--dim)]">
             {siteFor(className)} · {levelFor(className)} · {periodLabel(data, periodId)}
-            {readOnly ? " · read-only" : ""} · test amounts
+            {readOnly ? " · read-only" : ""}{amountsUnset(data, periodId, className) ? " · amounts not set" : ""}
           </p>
         </div>
       </div>
 
       {/* KPI strip: how many, and where they stand. */}
+      {c.expected === 0 ? (
+        <section aria-label={`${className} summary`}
+          className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
+          <p className="text-sm font-bold text-[var(--dim)]">Amounts not set yet</p>
+          <p className="mt-0.5 text-sm text-[var(--dim)]">
+            {c.members.length} {term}s{c.grace > 0 ? ` · ${c.grace} on grace` : ""} · set this term&rsquo;s amounts in Settings to see paid positions.
+          </p>
+        </section>
+      ) : (
       <section aria-label={`${className} summary`}
         className="mt-4 grid grid-cols-5 divide-x divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
         {([
@@ -1267,6 +1296,7 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
           </div>
         ))}
       </section>
+      )}
 
       {/* Expected, realised, outstanding — always reconciled. */}
       <section aria-label={`${className} money`} className="mt-3 overflow-hidden rounded-lg bg-[var(--navy)] text-white">
@@ -1275,9 +1305,13 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/60">This term realised</p>
             <p className="money mt-1 text-3xl font-bold">{naira(c.realised)}</p>
           </div>
-          <p className="money text-2xl font-bold text-[var(--teal)]">{c.percent}%</p>
+          {c.expected > 0
+            ? <p className="money text-2xl font-bold text-[var(--teal)]">{c.percent}%</p>
+            : <p className="text-sm font-bold text-white/70">Amounts not set yet</p>}
         </div>
-        <div className="px-5 pb-4 pt-3"><ProgressBar percent={c.percent} onNavy /></div>
+        {c.expected > 0
+          ? <div className="px-5 pb-4 pt-3"><ProgressBar percent={c.percent} onNavy /></div>
+          : <div className="pb-4" />}
         <div className="grid grid-cols-2 divide-x divide-white/15 border-t border-white/15">
           <div className="min-w-0 px-5 py-3.5">
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/60">This term expected</p>
@@ -1349,7 +1383,9 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
                   <span className="min-w-0 flex-1">
                     <span className="block font-bold">{row.charge.name}</span>
                     <span className="mt-0.5 block text-sm text-[var(--dim)]">
-                      {row.fullyPaid} fully paid · {row.partPaid} part-paid · {row.notPaid} not paid
+                      {row.charge.amount <= 0
+                        ? "Amounts not set yet"
+                        : <>{row.fullyPaid} fully paid · {row.partPaid} part-paid · {row.notPaid} not paid</>}
                     </span>
                   </span>
                   {active && <Check size={18} strokeWidth={2.6} className="shrink-0 text-[var(--accent)] sm:hidden" />}
@@ -1431,11 +1467,13 @@ function ClassDetail({ data, className, periodId, readOnly, setSheet, setPrintDo
                 <span className="money block text-sm text-[var(--dim)]">
                   {r.status === "On grace"
                     ? `On grace${r.note ? ` · ${r.note}` : ""} · removed from expected`
-                    : <>
-                        {r.balance > 0 ? `Balance ${naira(r.balance)}` : r.balance < 0 ? `Overpaid ${naira(r.balance)}` : "Fully paid"}
-                        {" · "}paid {naira(r.paid)} of {naira(r.due)}
-                        {r.note ? ` · ${r.note}` : ""}
-                      </>}
+                    : r.status === "Amounts not set yet"
+                      ? "Amounts not set yet"
+                      : <>
+                          {r.balance > 0 ? `Balance ${naira(r.balance)}` : r.balance < 0 ? `Overpaid ${naira(r.balance)}` : "Fully paid"}
+                          {" · "}paid {naira(r.paid)} of {naira(r.due)}
+                          {r.note ? ` · ${r.note}` : ""}
+                        </>}
                 </span>
               </span>
               <StatusPill status={r.status} />
@@ -1544,12 +1582,12 @@ function PupilDetail({ data, pupil, today, view, periodId, readOnly, setSheet, s
             <div key={c.id} className="border-b border-[var(--border)] px-4 py-3.5 last:border-b-0">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="font-bold">{c.name}</p>
-                <p className={`money shrink-0 text-sm font-bold ${left <= 0 ? "text-[var(--paid-text)]" : ""}`}>
-                  {left > 0 ? `${naira(left)} left` : left < 0 ? `${naira(left)} over` : "Done"}
+                <p className={`money shrink-0 text-sm font-bold ${c.amount > 0 && left <= 0 ? "text-[var(--paid-text)]" : "text-[var(--dim)]"}`}>
+                  {c.amount <= 0 ? "Amounts not set yet" : left > 0 ? `${naira(left)} left` : left < 0 ? `${naira(left)} over` : "Done"}
                 </p>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg)]" aria-hidden="true">
-                <div className="h-full rounded-full bg-[var(--teal)]" style={{ width: `${pct}%` }} />
+                <div className="h-full rounded-full bg-[var(--teal)]" style={{ width: `${c.amount > 0 ? pct : 0}%` }} />
               </div>
               <p className="money mt-1.5 text-sm text-[var(--dim)]">Paid {naira(paid)} of {naira(c.amount)}</p>
             </div>
@@ -1807,8 +1845,9 @@ function listDocument(
   const period = periodLabel(data, periodId);
   // Grace pupils are in neither list — only their count, here in the header.
   const graceLine = `${c.grace} on grace (excluded)`;
+  const unset = c.expected === 0;
   if (list === "paid") {
-    const rows = c.paying.filter((r) => r.t.balance <= 0);
+    const rows = unset ? [] : c.paying.filter((r) => r.t.balance <= 0);
     return {
       filename: `${fileClass}-fully-paid-list.pdf`,
       title: `${className} — Fully Paid List`,
@@ -1835,11 +1874,11 @@ function listDocument(
         naira(rows.reduce((x, r) => x + r.t.previous, 0)),
         naira(rows.reduce((x, r) => x + r.t.due, 0)),
         naira(rows.reduce((x, r) => x + r.t.paid, 0)), ""],
-      emptyText: `No paying ${term} in ${className} is fully paid yet.`,
-      footer: `Way to Success Standard Schools, Ejigbo · ${period} · Real pupils · test amounts`,
+      emptyText: unset ? "Amounts not set yet — set this term’s fee amounts in Settings." : `No paying ${term} in ${className} is fully paid yet.`,
+      footer: `Way to Success Standard Schools, Ejigbo · ${period} · Real pupils · amounts not set`,
     };
   }
-  const rows = c.paying.filter((r) => r.t.balance > 0);
+  const rows = unset ? [] : c.paying.filter((r) => r.t.balance > 0);
   return {
     filename: `${fileClass}-debtors-list.pdf`,
     title: `${className} — Debtors List`,
@@ -1868,8 +1907,8 @@ function listDocument(
       naira(rows.reduce((x, r) => x + r.t.due, 0)),
       naira(rows.reduce((x, r) => x + r.t.paid, 0)),
       naira(rows.reduce((x, r) => x + r.t.balance, 0))],
-    emptyText: `Nobody paying in ${className} is owing money.`,
-    footer: `Way to Success Standard Schools, Ejigbo · ${period} · Real pupils · test amounts`,
+    emptyText: unset ? "Amounts not set yet — set this term’s fee amounts in Settings." : `Nobody paying in ${className} is owing money.`,
+    footer: `Way to Success Standard Schools, Ejigbo · ${period} · Real pupils · amounts not set`,
   };
 }
 
@@ -1915,7 +1954,7 @@ function receiptDocument(data: State, receiptNo: string): ReceiptDocument | null
     balanceLabel: t.grace ? "On grace — balance"
       : balance < 0 ? "Overpaid after this payment" : "Balance after this payment",
     balance: naira(balance),
-    footer: "Real pupils · test amounts",
+    footer: "Real pupils · amounts not set",
   };
 }
 
@@ -2146,7 +2185,7 @@ function CashBook({ data, view, site, date, setDate, setSheet, openPupil }: {
             {periodLabel(data, data.currentPeriodId)} · {site ?? "All School — both sites"}
           </p>
         </div>
-        <TestBadge />
+        <TestBadge data={data} periodId={data.currentPeriodId} />
       </div>
 
       <div className="mt-4 flex items-center gap-2">
@@ -2465,7 +2504,7 @@ function SettingsScreen({ data, view, periodId, readOnly, onProceeded }: {
         the fee categories and charge amounts here, by level, for each term. Fees can increase
         or decrease next term without changing a past term.
       </p>
-      <div className="mt-3"><TestBadge /></div>
+      <div className="mt-3"><TestBadge data={data} periodId={data.currentPeriodId} /></div>
 
       <FeeCategories data={data} view={view} periodId={periodId} readOnly={readOnly} />
 
