@@ -483,7 +483,7 @@ export function FinanceClient() {
 function AccountCard({ data }: { data: State }) {
   const role = data.actor.role;
   const short = role === "temporary_bursar" ? "Temporary Bursar" : role === "permanent_bursar" ? "Permanent Bursar" : "Proprietor";
-  const name = role === "temporary_bursar" ? data.names.temporaryBursar : role === "permanent_bursar" ? data.names.permanentBursar : data.names.proprietor;
+  const name = data.actor.name || (role === "temporary_bursar" ? data.names.temporaryBursar : role === "permanent_bursar" ? data.names.permanentBursar : data.names.proprietor);
   const scope = role === "proprietor" ? "sees everything"
     : role === "temporary_bursar" ? "Creche–Primary 1" : "Primary 2–SS3";
   return (
