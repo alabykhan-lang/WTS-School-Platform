@@ -216,6 +216,76 @@ function cellState(row: DashRow, cat: Cat): "na" | "unallocated" | "missing" | "
   if (cell.vetting_status === "returned" || cell.status === "returned") return "returned";
   return cell.vetting_status === "vetted" ? "vetted" : "submitted";
 }
+type SectionKey = "primary" | "jss" | "ss";
+function sectionOf(classKey: string): SectionKey {
+  const key = String(classKey || "").toLowerCase();
+  return key.startsWith("jss") ? "jss" : key.startsWith("ss") ? "ss" : "primary";
+}
+const SECTION_TABS: { key: "all" | SectionKey; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "primary", label: "Primary" },
+  { key: "jss", label: "JSS" },
+  { key: "ss", label: "SS" },
+];
+function rowIsOutstanding(row: DashRow): boolean {
+  if (row.unallocated) return true;
+  return categoriesOf(row).some((cat) => {
+    const state = cellState(row, cat);
+    return state === "missing" || state === "returned";
+  });
+}
+function rowIsSubmitted(row: DashRow): boolean {
+  if (row.unallocated) return false;
+  return categoriesOf(row).every((cat) => {
+    const state = cellState(row, cat);
+    return state === "submitted" || state === "vetted";
+  });
+}
+
+function DashRowCard({ row, canManage, onOpen }: {
+  row: DashRow; canManage: boolean; onOpen: (row: DashRow, cat: Cat, cell: DashCell) => void;
+}) {
+  const cats = categoriesOf(row);
+  return (
+<div className="ex-dash-row">
+      <div className="ex-dash-top">
+        <div>
+          <strong>{row.subject_name}</strong>
+          <span>{row.class_label}{row.class_teacher_name ? ` · Class teacher: ${row.class_teacher_name}` : ""}</span>
+        </div>
+        <span className={`ex-teacher-cell ${row.unallocated ? "is-unallocated" : ""}`}>{row.unallocated ? "No teacher allocated" : row.teacher_name}</span>
+      </div>
+      <div className={`ex-cells ${cats.length === 1 ? "is-single" : ""}`}>
+        {CATS.filter((cat) => cats.includes(cat)).map((cat) => {
+          const cell = row.cells?.[cat] || null;
+          const state = cellState(row, cat);
+          const cls = state === "unallocated" ? "is-unallocated" : state === "missing" ? "is-missing" : state === "returned" ? "is-returned" : "is-submitted";
+          const text = state === "unallocated" ? "—" : state === "missing" ? "Not submitted" : state === "returned" ? "Returned" : state === "vetted" ? "Vetted" : "Submitted";
+          const clickable = canManage && Boolean(cell);
+          return (
+            <button
+              key={cat}
+              type="button"
+              className={`ex-cell ${cls} ${clickable ? "is-clickable" : ""}`}
+              disabled={!clickable}
+              onClick={() => { if (cell) onOpen(row, cat, cell); }}
+              aria-label={`${row.class_label} ${row.subject_name} ${cat}: ${text}${cell ? ` — ${cell.teacher_name}, ${formatShortDate(cell.submitted_date)}` : ""}`}
+            >
+              <small>{cat}</small>
+              <strong>{text}</strong>
+              {cell && <em>{cell.teacher_name} · {formatShortDate(cell.submitted_date)}</em>}
+              {cell?.late && <span className="ex-badge ex-badge-late" style={{ marginTop: 3 }}>Late</span>}
+              {state === "vetted" && <span className="ex-badge ex-badge-vetted" style={{ marginTop: 3 }}>Vetted</span>}
+              {cell?.unlocked && state !== "returned" && <span className="ex-badge ex-badge-lock" style={{ marginTop: 3 }}>Unlocked</span>}
+              {state === "returned" && canManage && cell?.vetting_note && <span className="ex-cell-note">{cell.vetting_note}</span>}
+              {row.unallocated && <em>{cats.length === 1 ? "Exam only" : "No teacher"}</em>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function ExamCollationClient() {
   const [tab, setTab] = useState<"me" | "dashboard" | "extract" | "settings">("me");
@@ -231,11 +301,14 @@ export function ExamCollationClient() {
   const [dashLoading, setDashLoading] = useState(false);
   const [dashError, setDashError] = useState("");
   const [classFilter, setClassFilter] = useState("");
-  const [teacherFilter, setTeacherFilter] = useState("");
-  const [catFilter, setCatFilter] = useState<"all" | Cat>("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [sectionFilter, setSectionFilter] = useState<"all" | SectionKey>("all");
+  const [boardView, setBoardView] = useState<"outstanding" | "submitted">("outstanding");
   const [query, setQuery] = useState("");
   const [openTeachers, setOpenTeachers] = useState<Record<string, boolean>>({});
+  const [showAllTeachers, setShowAllTeachers] = useState(false);
+  const [showUnallocated, setShowUnallocated] = useState(false);
+  const [openClass, setOpenClass] = useState<string | null>(null);
+  const [visibleRows, setVisibleRows] = useState(40);
 
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -597,16 +670,17 @@ export function ExamCollationClient() {
       }),
     }));
 
-    const chasingMap = new Map<string, { teacher: string; total: number; returned: number; items: { class_label: string; subject_name: string; category: Cat; returned: boolean; note?: string | null }[] }>();
+    const chasingMap = new Map<string, { teacher: string; total: number; returned: number; sections: Record<SectionKey, number>; items: { class_key: string; class_label: string; subject_name: string; category: Cat; returned: boolean; note?: string | null }[] }>();
     for (const row of allocated) {
       const teacher = row.teacher_name || "Unassigned";
       for (const cat of categoriesOf(row)) {
         const state = cellState(row, cat);
         if (state === "missing" || state === "returned") {
-          if (!chasingMap.has(teacher)) chasingMap.set(teacher, { teacher, total: 0, returned: 0, items: [] });
+          if (!chasingMap.has(teacher)) chasingMap.set(teacher, { teacher, total: 0, returned: 0, sections: { primary: 0, jss: 0, ss: 0 }, items: [] });
           const entry = chasingMap.get(teacher)!;
-          entry.items.push({ class_label: row.class_label, subject_name: row.subject_name, category: cat, returned: state === "returned", note: state === "returned" ? row.cells?.[cat]?.vetting_note || null : null });
+          entry.items.push({ class_key: row.class_key, class_label: row.class_label, subject_name: row.subject_name, category: cat, returned: state === "returned", note: state === "returned" ? row.cells?.[cat]?.vetting_note || null : null });
           entry.total += 1;
+          entry.sections[sectionOf(row.class_key)] += 1;
           if (state === "returned") entry.returned += 1;
         }
       }
@@ -620,39 +694,76 @@ export function ExamCollationClient() {
     const returnedTotal = rows.reduce((sum, r) => sum + categoriesOf(r).filter((c) => cellState(r, c) === "returned").length, 0);
     const expectedTotal = stats.reduce((sum, s) => sum + s.expected, 0);
     const submittedTotal = stats.reduce((sum, s) => sum + s.submitted, 0);
+    const sectionSummary = ([
+      { key: "primary" as const, label: "Primary", note: "Creche–Primary 5" },
+      { key: "jss" as const, label: "JSS", note: "JSS 1–3" },
+      { key: "ss" as const, label: "SS", note: "SS 1–3" },
+    ]).map((sec) => {
+      let expected = 0, submitted = 0, outstanding = 0;
+      for (const row of rows) {
+        if (sectionOf(row.class_key) !== sec.key) continue;
+        for (const cat of categoriesOf(row)) {
+          if (row.unallocated) { outstanding += 1; continue; }
+          expected += 1;
+          const state = cellState(row, cat);
+          if (state === "missing" || state === "returned") outstanding += 1; else submitted += 1;
+        }
+      }
+      return { ...sec, expected, submitted, outstanding };
+    });
+    let outstandingSlots = 0, submittedSlots = 0;
+    for (const row of rows) {
+      for (const cat of categoriesOf(row)) {
+        if (row.unallocated) { outstandingSlots += 1; continue; }
+        const state = cellState(row, cat);
+        if (state === "missing" || state === "returned") outstandingSlots += 1; else submittedSlots += 1;
+      }
+    }
     return {
       rows, stats, classProgress, chasingList, unallocatedItems, teachers, classes, lateTotal, returnedTotal,
       expectedTotal, submittedTotal, percent: expectedTotal ? Math.round((submittedTotal / expectedTotal) * 100) : 0,
+      sectionSummary, outstandingSlots, submittedSlots,
       hasPrimaryOnly: rows.some((r) => categoriesOf(r).length === 1 && categoriesOf(r)[0] === "Exam"),
     };
   }, [dash]);
 
+  const sectionRows = useMemo(() => dashModel.rows.filter((row) =>
+    sectionFilter === "all" || sectionOf(row.class_key) === sectionFilter), [dashModel.rows, sectionFilter]);
+  const baseRows = useMemo(() => classFilter ? sectionRows.filter((row) => row.class_key === classFilter) : sectionRows, [sectionRows, classFilter]);
+  const classMeta = useMemo(() => {
+    const map = new Map<string, { label: string; subjects: Set<number>; expected: number; submitted: number; outstanding: number }>();
+    for (const row of baseRows) {
+      if (!map.has(row.class_key)) map.set(row.class_key, { label: row.class_label, subjects: new Set<number>(), expected: 0, submitted: 0, outstanding: 0 });
+      const entry = map.get(row.class_key)!;
+      entry.subjects.add(row.subject_index);
+      for (const cat of categoriesOf(row)) {
+        if (row.unallocated) { entry.outstanding += 1; continue; }
+        entry.expected += 1;
+        const state = cellState(row, cat);
+        if (state === "missing" || state === "returned") entry.outstanding += 1; else entry.submitted += 1;
+      }
+    }
+    return map;
+  }, [baseRows]);
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return dashModel.rows.filter((row) => {
-      if (classFilter && row.class_key !== classFilter) return false;
-      if (teacherFilter && (row.teacher_name || "") !== teacherFilter) return false;
-      const cats = categoriesOf(row);
-      if (catFilter !== "all" && !cats.includes(catFilter)) return false;
-      if (statusFilter === "outstanding") {
-        const relevant = catFilter === "all" ? cats : [catFilter];
-        if (row.unallocated || !relevant.some((cat) => { const s = cellState(row, cat); return s === "missing" || s === "returned"; })) return false;
-      } else if (statusFilter === "returned") {
-        const relevant = catFilter === "all" ? cats : [catFilter];
-        if (!relevant.some((cat) => cellState(row, cat) === "returned")) return false;
-      } else if (statusFilter === "complete") {
-        const relevant = catFilter === "all" ? cats : [catFilter];
-        if (row.unallocated || !relevant.every((cat) => { const s = cellState(row, cat); return s === "submitted" || s === "vetted"; })) return false;
-      } else if (statusFilter === "unallocated") {
-        if (!row.unallocated) return false;
-      }
-      if (q) {
-        const hay = `${row.class_label} ${row.subject_name} ${row.teacher_name || ""} ${row.class_teacher_name || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+    if (!q) {
+      return baseRows.filter((row) => boardView === "outstanding" ? rowIsOutstanding(row) : rowIsSubmitted(row));
+    }
+    return baseRows.filter((row) => {
+      const hay = `${row.class_label} ${row.subject_name} ${row.teacher_name || ""} ${row.class_teacher_name || ""}`.toLowerCase();
+      return hay.includes(q);
     });
-  }, [dashModel.rows, classFilter, teacherFilter, catFilter, statusFilter, query]);
+  }, [baseRows, boardView, query]);
+  const classGroups = useMemo(() => {
+    const map = new Map<string, DashRow[]>();
+    for (const row of filteredRows) {
+      if (!map.has(row.class_key)) map.set(row.class_key, []);
+      map.get(row.class_key)!.push(row);
+    }
+    return [...map.entries()];
+  }, [filteredRows]);
+  useEffect(() => { setVisibleRows(40); }, [query, sectionFilter, boardView, classFilter]);
 
   const myClasses = actor?.class_teacher_of || [];
   const setupTermOptions = setup?.terms?.length ? setup.terms : (setup ? [{ session: setup.academic_session, term: setup.term, status: actor?.term_status || "open" }] : []);
@@ -879,19 +990,24 @@ export function ExamCollationClient() {
                       <p className="ex-muted">{dashModel.hasPrimaryOnly ? "Creche to Primary 5 counts Exam only; CA1 and CA2 cover JSS 1 to SS 3. " : "All active subject slots for "}{dash.academic_session} · {dash.term}.</p>
                     </section>
 
-                    <div className="ex-summary-grid">
-                      {activeCats.map((stat) => (
-                        <div key={stat.cat} className="ex-stat">
-                          <span>{stat.cat}{stat.cat === "Exam" && dashModel.hasPrimaryOnly ? " (all classes)" : ""}</span>
-                          <strong>{stat.submitted}/{stat.expected}</strong>
-                          <div className="ex-bar" aria-hidden="true"><i style={{ width: `${stat.percent}%` }} className={stat.percent === 100 ? "is-full" : ""} /></div>
-                          <small>{stat.missing} outstanding{stat.returned ? ` · ${stat.returned} returned` : ""}{stat.vetted ? ` · ${stat.vetted} vetted` : ""}</small>
-                        </div>
-                      ))}
-                      <div className={`ex-stat ${dashModel.returnedTotal ? "is-warn" : ""}`}><span>Returned for correction</span><strong>{dashModel.returnedTotal}</strong><small>Waiting on the teacher to resubmit</small></div>
-                      <div className={`ex-stat ${dashModel.lateTotal ? "is-alert" : ""}`}><span>Late submissions</span><strong>{dashModel.lateTotal}</strong><small>Flagged after the deadline</small></div>
-                      <div className={`ex-stat ${dashModel.unallocatedItems.length ? "is-alert" : ""}`}><span>No teacher allocated</span><strong>{dashModel.unallocatedItems.length}</strong><small>Subjects not counted against a teacher</small></div>
+                    <div className="ex-section-strip" aria-label="Progress by section">
+                      {dashModel.sectionSummary.map((sec) => {
+                        const total = sec.submitted + sec.outstanding;
+                        const pct = total ? Math.round((sec.submitted / total) * 100) : 0;
+                        return (
+                          <div key={sec.key} className={`ex-sec-card ${total > 0 && sec.outstanding === 0 ? "is-done" : ""}`}>
+                            <span>{sec.label}<em>{sec.note}</em></span>
+                            <strong>{sec.submitted}/{total}</strong>
+                            <div className="ex-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} className={pct === 100 ? "is-full" : ""} /></div>
+                            <small>{total === 0 ? "No slots" : sec.outstanding === 0 ? "All in" : `${sec.outstanding} outstanding`}</small>
+                          </div>
+                        );
+                      })}
                     </div>
+                    <p className="ex-meta-line">
+                      {dashModel.stats.filter((x) => x.applicable).map((x) => `${x.cat} ${x.submitted}/${x.expected}`).join(" · ")}
+                      {" · "}Returned {dashModel.returnedTotal}{" · "}Late {dashModel.lateTotal}{" · "}No teacher {dashModel.unallocatedItems.length}
+                    </p>
 
                     {activeCats.length < 3 && (
                       <p className="ex-rule-note"><AlertCircle size={14} aria-hidden /> Creche to Primary 5 classes submit <strong>Exam questions only</strong> — they have no CA1 or CA2 slot and are never counted outstanding for CA.</p>
@@ -899,7 +1015,7 @@ export function ExamCollationClient() {
 
                     <section className="ex-card" aria-labelledby="ex-class-progress-heading">
                       <div className="ex-section-head" style={{ marginBottom: 8 }}>
-                        <div><h2 id="ex-class-progress-heading" style={{ fontSize: 15 }}>Progress by class</h2><p>Submitted against expected for every class, class teacher and subject.</p></div>
+                        <div><h2 id="ex-class-progress-heading" style={{ fontSize: 15 }}>Progress by class</h2><p>Submitted against expected for every class and subject.</p></div>
                       </div>
                       <div className="ex-class-grid">
                         {dashModel.classProgress.map((cls) => (
@@ -907,7 +1023,7 @@ export function ExamCollationClient() {
                             <header>
                               <div>
                                 <strong>{cls.class_label}</strong>
-                                <span>{cls.isPrimary ? "Exam only" : `${cls.subjectCount} subjects`}{cls.classTeacherName ? ` · ${cls.classTeacherName}` : " · No class teacher recorded"}</span>
+                                <span>{cls.isPrimary ? `Exam only${cls.classTeacherName ? ` · ${cls.classTeacherName}` : " · No class teacher recorded"}` : `${cls.subjectCount} subjects`}</span>
                               </div>
                               <span className={`ex-tag ${cls.isPrimary ? "is-mint" : ""}`}>{cls.isPrimary ? "Pupils" : "Students"}</span>
                             </header>
@@ -933,40 +1049,53 @@ export function ExamCollationClient() {
                         <div className="ex-empty"><CheckCircle2 size={16} aria-hidden /> Everyone allocated has submitted every slot.</div>
                       )}
                       <div className="ex-chasing">
-                        {dashModel.chasingList.map((entry) => {
-                          const limit = openTeachers[entry.teacher] ? entry.items.length : 5;
-                          const shown = entry.items.slice(0, limit);
+                        {(showAllTeachers ? dashModel.chasingList : dashModel.chasingList.slice(0, 8)).map((entry) => {
+                          const open = Boolean(openTeachers[entry.teacher]);
+                          const parts = ([["Primary", entry.sections.primary], ["JSS", entry.sections.jss], ["SS", entry.sections.ss]] as const)
+                            .filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n}`);
                           return (
-                            <article key={entry.teacher} className="ex-chase-card">
-                              <header>
-                                <div><strong>{entry.teacher}</strong><span>{entry.returned ? `${entry.returned} returned · ` : ""}{entry.items.length} outstanding of {dashModel.expectedTotal ? "their slots" : "slots"}</span></div>
+                            <div key={entry.teacher} className={`ex-chase-row ${open ? "is-open" : ""}`}>
+                              <button type="button" className="ex-chase-compact" aria-expanded={open}
+                                onClick={() => setOpenTeachers((current) => ({ ...current, [entry.teacher]: !current[entry.teacher] }))}>
+                                <div>
+                                  <strong>{entry.teacher}</strong>
+                                  <span>{entry.returned ? `${entry.returned} returned · ` : ""}{entry.items.length} outstanding{parts.length ? ` · ${parts.join(" · ")}` : ""}</span>
+                                </div>
                                 <span className="ex-count-pill" aria-label={`${entry.items.length} outstanding`}>{entry.items.length}</span>
-                              </header>
-                              <ul>
-                                {shown.map((item, index) => (
-                                  <li key={index}>
-                                    <span className={`ex-cat-tag is-${item.category.toLowerCase()}`}>{item.category}</span>
-                                    <span className="ex-chase-item">{item.class_label} · {item.subject_name}</span>
-                                    {item.returned && <em>Returned</em>}
-                                  </li>
-                                ))}
-                              </ul>
-                              {entry.items.length > 5 && (
-                                <button type="button" className="ex-link-btn" onClick={() => setOpenTeachers((current) => ({ ...current, [entry.teacher]: !current[entry.teacher] }))}>
-                                  {openTeachers[entry.teacher] ? "Show fewer" : `Show ${entry.items.length - 5} more`}
-                                </button>
+                              </button>
+                              {open && (
+                                <ul>
+                                  {entry.items.map((item, index) => (
+                                    <li key={index}>
+                                      <span className={`ex-cat-tag is-${item.category.toLowerCase()}`}>{item.category}</span>
+                                      <span className="ex-chase-item">{item.class_label} · {item.subject_name}</span>
+                                      {item.returned && <em>Returned</em>}
+                                    </li>
+                                  ))}
+                                </ul>
                               )}
-                            </article>
+                            </div>
                           );
                         })}
+                        {dashModel.chasingList.length > 8 && (
+                          <button type="button" className="ex-link-btn ex-chase-more" onClick={() => setShowAllTeachers((v) => !v)}>
+                            {showAllTeachers ? "Show fewer teachers" : `Show all ${dashModel.chasingList.length} teachers`}
+                          </button>
+                        )}
                         {dashModel.unallocatedItems.length > 0 && (
-                          <article className="ex-chase-card is-unallocated">
-                            <header><div><strong>No teacher allocated</strong><span>{dashModel.unallocatedItems.length} subject slots need a teacher</span></div><span className="ex-count-pill is-muted" aria-label={`${dashModel.unallocatedItems.length} unallocated`}>{dashModel.unallocatedItems.length}</span></header>
-                            <ul>
-                              {dashModel.unallocatedItems.slice(0, 8).map((item, index) => <li key={index}><span className="ex-cat-tag is-none">{item.categories}</span><span className="ex-chase-item">{item.class_label} · {item.subject_name}</span></li>)}
-                            </ul>
-                            {dashModel.unallocatedItems.length > 8 && <p className="ex-muted">and {dashModel.unallocatedItems.length - 8} more…</p>}
-                          </article>
+                          <div className={`ex-chase-row is-unallocated ${showUnallocated ? "is-open" : ""}`}>
+                            <button type="button" className="ex-chase-compact" aria-expanded={showUnallocated} onClick={() => setShowUnallocated((v) => !v)}>
+                              <div><strong>No teacher allocated</strong><span>{dashModel.unallocatedItems.length} subject slots need a teacher</span></div>
+                              <span className="ex-count-pill is-muted" aria-label={`${dashModel.unallocatedItems.length} unallocated`}>{dashModel.unallocatedItems.length}</span>
+                            </button>
+                            {showUnallocated && (
+                              <ul>
+                                {dashModel.unallocatedItems.map((item, index) => (
+                                  <li key={index}><span className="ex-cat-tag is-none">{item.categories}</span><span className="ex-chase-item">{item.class_label} · {item.subject_name}</span></li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
                         )}
                       </div>
                     </section>
@@ -978,85 +1107,90 @@ export function ExamCollationClient() {
                       <div className="ex-toolbar">
                         <label className="ex-search">
                           <Search size={16} aria-hidden />
-                          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search class, subject or teacher" aria-label="Search class, subject or teacher" />
+                          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setOpenClass(null); }} placeholder="Search class, subject or teacher" aria-label="Search class, subject or teacher" />
                         </label>
-                        <div className="ex-filter-row">
-                          <select aria-label="Filter by category" value={catFilter} onChange={(event) => setCatFilter(event.target.value as "all" | Cat)}>
-                            <option value="all">All categories</option>
-                            {CATS.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
-                          </select>
-                          <select aria-label="Filter by class" value={classFilter} onChange={(event) => setClassFilter(event.target.value)}>
-                            <option value="">All classes</option>
-                            {dashModel.classes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                          </select>
-                          <select aria-label="Filter by teacher" value={teacherFilter} onChange={(event) => setTeacherFilter(event.target.value)}>
-                            <option value="">All teachers</option>
-                            {dashModel.teachers.map((name) => <option key={name} value={name}>{name}</option>)}
-                          </select>
-                          <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-                            <option value="all">All statuses</option>
-                            <option value="outstanding">Outstanding only</option>
-                            <option value="returned">Returned only</option>
-                            <option value="complete">Fully submitted</option>
-                            <option value="unallocated">No teacher allocated</option>
-                          </select>
+                        <div className="ex-filter-row ex-section-chips" role="group" aria-label="Filter by section">
+                          {SECTION_TABS.map((t) => (
+                            <button key={t.key} type="button"
+                              className={`ex-chip-btn ${sectionFilter === t.key && !classFilter ? "is-active" : ""}`}
+                              aria-pressed={sectionFilter === t.key && !classFilter}
+                              onClick={() => { setSectionFilter(t.key); setClassFilter(""); setOpenClass(null); }}>
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="ex-board-toggle" role="group" aria-label="Status view">
+                          <button type="button" aria-pressed={boardView === "outstanding"}
+                            className={boardView === "outstanding" ? "is-active" : ""}
+                            onClick={() => { setBoardView("outstanding"); setOpenClass(null); }}>
+                            Outstanding <b>{dashModel.outstandingSlots}</b>
+                          </button>
+                          <button type="button" aria-pressed={boardView === "submitted"}
+                            className={boardView === "submitted" ? "is-active" : ""}
+                            onClick={() => { setBoardView("submitted"); setOpenClass(null); }}>
+                            Submitted <b>{dashModel.submittedSlots}</b>
+                          </button>
                         </div>
                         {myClasses.length > 0 && (
                           <div className="ex-quick-row">
                             {myClasses.map((cls) => (
-                              <button key={cls.class_key} type="button" className={`ex-chip-btn ${classFilter === cls.class_key ? "is-active" : ""}`} onClick={() => setClassFilter((current) => current === cls.class_key ? "" : cls.class_key)}>
+                              <button key={cls.class_key} type="button" className={`ex-chip-btn ${classFilter === cls.class_key ? "is-active" : ""}`}
+                                onClick={() => { setSectionFilter("all"); setClassFilter((current) => current === cls.class_key ? "" : cls.class_key); setOpenClass(null); }}>
                                 <Users size={13} aria-hidden /> My class: {classLabelOf(cls.class_key, cls.class_label)}
                               </button>
                             ))}
                           </div>
                         )}
-                        <p className="ex-muted">Showing {filteredRows.length} of {dashModel.rows.length} subject slots.</p>
+                        <p className="ex-muted">
+                          {query.trim()
+                            ? `${filteredRows.length} matching subject${filteredRows.length === 1 ? "" : "s"}${sectionFilter !== "all" ? ` in ${SECTION_TABS.find((t) => t.key === sectionFilter)?.label}` : ""}`
+                            : `${filteredRows.length} subject${filteredRows.length === 1 ? "" : "s"} · ${boardView === "outstanding" ? "still outstanding" : "submitted"}`}
+                        </p>
                       </div>
-                      <div className="ex-dash-list">
-                        {filteredRows.length === 0 && <div className="ex-empty">No subject slots match these filters.</div>}
-                        {filteredRows.map((row) => {
-                          const cats = categoriesOf(row);
-                          return (
-                            <div key={`${row.class_key}:${row.subject_index}`} className="ex-dash-row">
-                              <div className="ex-dash-top">
-                                <div>
-                                  <strong>{row.subject_name}</strong>
-                                  <span>{row.class_label}{row.class_teacher_name ? ` · Class teacher: ${row.class_teacher_name}` : ""}</span>
-                                </div>
-                                <span className={`ex-teacher-cell ${row.unallocated ? "is-unallocated" : ""}`}>{row.unallocated ? "No teacher allocated" : row.teacher_name}</span>
+                      {filteredRows.length === 0 && (
+                        <div className="ex-empty">{boardView === "outstanding" && !query.trim() ? "Nothing outstanding here — all allocated slots are in." : "No subject slots match these filters."}</div>
+                      )}
+                      {query.trim() ? (
+                        <div className="ex-dash-list">
+                          {filteredRows.slice(0, visibleRows).map((row) => (
+                            <DashRowCard key={`${row.class_key}:${row.subject_index}`} row={row} canManage={canManage}
+                              onOpen={(r, c, cell) => void openReview(r, c, cell)} />
+                          ))}
+                          {filteredRows.length > visibleRows && (
+                            <button type="button" className="ex-link-btn" onClick={() => setVisibleRows((n) => n + 40)}>
+                              Show {Math.min(40, filteredRows.length - visibleRows)} more ({filteredRows.length - visibleRows} remaining)
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="ex-class-acc">
+                          {classGroups.map(([key, groupRows]) => {
+                            const meta = classMeta.get(key);
+                            const open = openClass === key;
+                            const total = (meta?.submitted || 0) + (meta?.outstanding || 0);
+                            return (
+                              <div key={key} className={`ex-class-acc-item ${open ? "is-open" : ""}`}>
+                                <button type="button" className="ex-class-acc-head" aria-expanded={open}
+                                  onClick={() => setOpenClass(open ? null : key)}>
+                                  <div>
+                                    <strong>{meta?.label || groupRows[0].class_label}</strong>
+                                    <span>{meta?.subjects.size || 0} subject{(meta?.subjects.size || 0) === 1 ? "" : "s"} · {meta?.submitted || 0}/{total} slots submitted{meta?.outstanding ? ` · ${meta.outstanding} outstanding` : ""}</span>
+                                  </div>
+                                  <span className={`ex-count-pill ${meta?.outstanding ? "" : "is-muted"}`}>{meta?.outstanding || "✓"}</span>
+                                </button>
+                                {open && (
+                                  <div className="ex-dash-list ex-class-acc-body">
+                                    {groupRows.map((row) => (
+                                      <DashRowCard key={`${row.class_key}:${row.subject_index}`} row={row} canManage={canManage}
+                                        onOpen={(r, c, cell) => void openReview(r, c, cell)} />
+                                    ))}
+                                  </div>
+                                )}
                               </div>
-                              <div className={`ex-cells ${cats.length === 1 ? "is-single" : ""}`}>
-                                {CATS.filter((cat) => cats.includes(cat)).map((cat) => {
-                                  const cell = row.cells?.[cat] || null;
-                                  const state = cellState(row, cat);
-                                  const cls = state === "unallocated" ? "is-unallocated" : state === "missing" ? "is-missing" : state === "returned" ? "is-returned" : "is-submitted";
-                                  const text = state === "unallocated" ? "—" : state === "missing" ? "Not submitted" : state === "returned" ? "Returned" : state === "vetted" ? "Vetted" : "Submitted";
-                                  const clickable = canManage && Boolean(cell);
-                                  return (
-                                    <button
-                                      key={cat}
-                                      type="button"
-                                      className={`ex-cell ${cls} ${clickable ? "is-clickable" : ""}`}
-                                      disabled={!clickable}
-                                      onClick={() => { if (cell) void openReview(row, cat, cell); }}
-                                      aria-label={`${row.class_label} ${row.subject_name} ${cat}: ${text}${cell ? ` — ${cell.teacher_name}, ${formatShortDate(cell.submitted_date)}` : ""}`}
-                                    >
-                                      <small>{cat}</small>
-                                      <strong>{text}</strong>
-                                      {cell && <em>{cell.teacher_name} · {formatShortDate(cell.submitted_date)}</em>}
-                                      {cell?.late && <span className="ex-badge ex-badge-late" style={{ marginTop: 3 }}>Late</span>}
-                                      {state === "vetted" && <span className="ex-badge ex-badge-vetted" style={{ marginTop: 3 }}>Vetted</span>}
-                                      {cell?.unlocked && state !== "returned" && <span className="ex-badge ex-badge-lock" style={{ marginTop: 3 }}>Unlocked</span>}
-                                      {state === "returned" && canManage && cell?.vetting_note && <span className="ex-cell-note">{cell.vetting_note}</span>}
-                                      {row.unallocated && <em>{cats.length === 1 ? "Exam only" : "No teacher"}</em>}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {canManage && <p className="ex-muted" style={{ marginTop: 10 }}>Management only: tap a submitted cell to view the question contents, then Approve (vet), Return with a reason, or Unlock after the deadline.</p>}
                     </section>
                   </>
