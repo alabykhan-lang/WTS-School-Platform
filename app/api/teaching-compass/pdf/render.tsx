@@ -185,6 +185,7 @@ function schemeWidths(count: number) {
   if (count === 6) return [7, 20, 16, 25, 19, 13];
   if (count === 5) return [8, 27, 25, 25, 15];
   if (count === 4) return [8, 34, 34, 24];
+  if (count === 3) return [9, 53, 38];
   return Array.from({ length: count }, () => 100 / Math.max(count, 1));
 }
 
