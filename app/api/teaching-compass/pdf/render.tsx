@@ -183,6 +183,8 @@ function markdownNodes(text: string, keyPrefix: string): ReactNode[] {
 function schemeWidths(count: number) {
   if (count >= 7) return [6, 19, 14, 25, 18, 12, 6];
   if (count === 6) return [7, 20, 16, 25, 19, 13];
+  if (count === 5) return [8, 27, 25, 25, 15];
+  if (count === 4) return [8, 34, 34, 24];
   return Array.from({ length: count }, () => 100 / Math.max(count, 1));
 }
 
