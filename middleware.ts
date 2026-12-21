@@ -14,6 +14,8 @@ function requestHost(request: NextRequest) {
 function isProtectedRoute(pathname: string) {
   return pathname === "/workspace"
     || pathname.startsWith("/workspace/")
+    || pathname === "/staff-portal"
+    || pathname.startsWith("/staff-portal/")
     || pathname === "/portal"
     || pathname.startsWith("/portal/")
     || pathname === "/exams"
@@ -34,6 +36,13 @@ function isProtectedRoute(pathname: string) {
  */
 export function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  // /staff-portal is a legacy deep link; keep it working on refresh and shares.
+  if (pathname === "/staff-portal" || pathname.startsWith("/staff-portal/")) {
+    const destination = request.nextUrl.clone();
+    destination.pathname = "/workspace";
+    destination.search = "";
+    return NextResponse.redirect(destination, 308);
+  }
   const portalHost = isStaffPortalHost(requestHost(request));
   const requestHeaders = new Headers(request.headers);
 
