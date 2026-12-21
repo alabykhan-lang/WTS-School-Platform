@@ -134,6 +134,8 @@ body:has(.tc-root), body:has(.tc-print-root) { background: #edf8f4 !important; c
 .tc-md li { margin: 0 0 4px; padding-left: 2px; }
 .tc-md blockquote { margin: 8px 0; padding: 8px 11px; border-left: 3px solid var(--tc-mint); background: var(--tc-soft); }
 .tc-md code { padding: 1px 4px; border-radius: 4px; background: #eef2f7; font-size: .9em; }
+.tc-md pre.tc-code { margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--tc-line); border-radius: 10px; background: #f3f6f9; overflow-x: auto; -webkit-overflow-scrolling: touch; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; line-height: 1.4; white-space: pre; tab-size: 2; }
+.tc-md pre.tc-code code { padding: 0; border-radius: 0; background: none; font-size: inherit; white-space: pre; }
 .tc-md-table { min-width: 320px; }
 
 .tc-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 20px; font-size: 11.5px; color: var(--tc-muted); }
@@ -162,6 +164,7 @@ body:has(.tc-root), body:has(.tc-print-root) { background: #edf8f4 !important; c
 .tc-print-part .tc-md { font-size: 11.5px; line-height: 1.5; }
 .tc-print-part .tc-md p { margin: 0 0 6px; }
 .tc-print-part .tc-md h3, .tc-print-part .tc-md h4, .tc-print-part .tc-md h5 { margin: 9px 0 4px; font-size: 14px; }
+.tc-print-part .tc-md pre.tc-code { font-size: 8.5px; line-height: 1.28; padding: 7px 9px; }
 .tc-print-notes { margin-top: 10px; }
 .tc-print-loading, .tc-print-error { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50dvh; color: #4d5f7a; font-weight: 700; }
 

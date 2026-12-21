@@ -47,6 +47,15 @@ export function TeachingCompassMarkdown({ text, className = "" }: { text: string
     const line = raw.trim();
     if (!line) { i += 1; continue; }
 
+    if (line.startsWith("```")) {
+      i += 1;
+      const code: string[] = [];
+      while (i < lines.length && !lines[i].trim().startsWith("```")) { code.push(lines[i]); i += 1; }
+      i += 1;
+      blocks.push(<pre className="tc-code" key={key++}><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
+
     if (line.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const head = cells(line);
       i += 2;

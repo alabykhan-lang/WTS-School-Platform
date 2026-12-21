@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
   th: { padding: 3, backgroundColor: "#e8f3ed", borderRightWidth: 0.5, borderBottomWidth: 0.6, borderColor: "#9fb3ad", fontFamily: "TCB", fontSize: 6.8, lineHeight: 1.25, color: "#1a2a4a" },
   td: { padding: 3, borderRightWidth: 0.5, borderBottomWidth: 0.5, borderColor: "#9fb3ad", fontSize: 6.9, lineHeight: 1.28, color: "#1a2a4a" },
   tableLabel: { fontFamily: "TCB", color: "#0f766e" },
+  code: { fontFamily: "Courier", fontSize: 6.2, lineHeight: 1.22, marginTop: 3, marginBottom: 5, padding: 5, backgroundColor: "#f3f6f9", color: "#1a2a4a", whiteSpace: "pre" },
   footer: { position: "absolute", bottom: 12, left: 24, right: 24, fontSize: 6.5, color: "#4d5f7a", textAlign: "center" },
   week: { marginBottom: 6 },
 });
@@ -102,6 +103,15 @@ function markdownNodes(text: string, keyPrefix: string): ReactNode[] {
     const raw = lines[i];
     const line = raw.trim();
     if (!line) { i += 1; continue; }
+
+    if (line.startsWith("```")) {
+      i += 1;
+      const code: string[] = [];
+      while (i < lines.length && !lines[i].trim().startsWith("```")) { code.push(lines[i]); i += 1; }
+      i += 1;
+      blocks.push(<Text key={`${keyPrefix}-c${key++}`} style={styles.code}>{code.join("\n")}</Text>);
+      continue;
+    }
 
     if (line.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const head = cells(line);
