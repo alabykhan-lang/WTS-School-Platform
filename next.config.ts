@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   // pdfkit loads its built-in fonts from disk, so they must ship with the route.
   outputFileTracingIncludes: {
     "/api/assistant": ["./node_modules/pdfkit/js/standard-fonts/**"],
+    "/api/teaching-compass/pdf": ["./public/fonts/**"],
     // The photo reader loads its worker, wasm core and English data from disk.
     "/api/assistant/upload": [
       "./node_modules/tesseract.js/**",
