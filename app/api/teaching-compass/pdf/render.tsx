@@ -182,7 +182,7 @@ function markdownNodes(text: string, keyPrefix: string): ReactNode[] {
     i += 1;
     while (i < lines.length) {
       const next = lines[i].trim();
-      if (!next || next.startsWith("|") || /^(#{1,4})\s+/.test(next) || /^\d+\.\s+/.test(next) || /^[-•]\s+/.test(next) || next.startsWith(">")) break;
+      if (!next || next.startsWith("|") || next.startsWith("```") || /^(#{1,4})\s+/.test(next) || /^\d+\.\s+/.test(next) || /^[-•]\s+/.test(next) || next.startsWith(">")) break;
       paragraph.push(next); i += 1;
     }
     blocks.push(<Text key={`${keyPrefix}-p${key++}`} style={styles.p}>{inlineNodes(paragraph.join(" "))}</Text>);
