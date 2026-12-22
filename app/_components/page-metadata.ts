@@ -8,10 +8,11 @@ type PageMetadata = {
   image: string;
   imageAlt: string;
   keywords?: string[];
+  socialTitle?: string;
 };
 
-export function createPageMetadata({ title, description, path, image, imageAlt, keywords = [] }: PageMetadata): Metadata {
-  const fullTitle = `${title} | ${school.name}`;
+export function createPageMetadata({ title, description, path, image, imageAlt, keywords = [], socialTitle }: PageMetadata): Metadata {
+  const fullTitle = socialTitle || `${title} | ${school.name}`;
 
   return {
     title,

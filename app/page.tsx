@@ -6,14 +6,18 @@ import { createPageMetadata } from "./_components/page-metadata";
 import { programmes, school, values } from "./_components/site-data";
 import { getPublicNewsItems } from "../data/news";
 
-export const metadata: Metadata = createPageMetadata({
-  title: "Home",
-  description: "Way to Success Standard Schools in Ejigbo, Osun State provides quality education with discipline from Creche through Senior Secondary School.",
-  path: "/",
-  image: "/images/graduation.webp",
-  imageAlt: "Way to Success Standard Schools graduating class at their valedictory celebration",
-  keywords: ["Way to Success Standard Schools Ejigbo", "school in Osun State", "Creche to SS 3 school"],
-});
+export const metadata: Metadata = {
+  ...createPageMetadata({
+    title: "Way to Success Standard Schools | Ejigbo, Osun State",
+    socialTitle: "Way to Success Standard Schools | Ejigbo, Osun State",
+    description: "Way to Success Standard Schools in Ejigbo, Osun State offers quality education with discipline from Creche through Senior Secondary School. Explore admissions, academics and school life.",
+    path: "/",
+    image: "/images/graduation.webp",
+    imageAlt: "Way to Success Standard Schools graduating class at their valedictory celebration",
+    keywords: ["Way to Success Standard Schools Ejigbo", "school in Osun State", "Creche to SS 3 school"],
+  }),
+  title: { absolute: "Way to Success Standard Schools | Ejigbo, Osun State" },
+};
 
 export default function Home() {
   const latestNews = getPublicNewsItems().slice(0, 3);
@@ -25,7 +29,7 @@ export default function Home() {
         <div className="heroShade" />
         <div className="heroContent">
           <p className="eyebrow light">ESTABLISHED 2017 · IFEDAPO COMMUNITY, EJIGBO</p>
-          <h1>Building leaders today.<br /><em>Shaping tomorrow.</em></h1>
+          <h1>Way to Success Standard Schools</h1>
           <p>From a child’s first classroom to senior secondary graduation, we combine sound education, discipline and personal development in one growing school community.</p>
           <div className="heroActions"><Link className="primaryButton" href="/admissions">Admission enquiries</Link><Link className="ghostButton" href="/about">Explore our school</Link></div>
         </div>

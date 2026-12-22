@@ -20,7 +20,7 @@ const schoolStructuredData = {
   url: school.url,
   logo: `${school.url}/images/logo.webp`,
   image: `${school.url}/images/graduation.webp`,
-  telephone: "+2347036521734",
+  telephone: school.phone.replace(/\D/g, "").replace(/^0/, "+234"),
   email: school.email,
   foundingDate: "2017",
   address: {
@@ -32,7 +32,7 @@ const schoolStructuredData = {
   },
   contactPoint: {
     "@type": "ContactPoint",
-    telephone: "+2347036521734",
+    telephone: school.phone.replace(/\D/g, "").replace(/^0/, "+234"),
     contactType: "admissions and general enquiries",
     availableLanguage: "English",
   },
@@ -55,6 +55,7 @@ export const metadata: Metadata = {
     template: "%s | Way to Success Standard Schools",
   },
   description: "Quality Education with Discipline — official website of Way to Success Standard Schools, Ejigbo, Osun State.",
+  verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
   keywords: siteKeywords,
   applicationName: school.name,
   category: "Education",
