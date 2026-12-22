@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import type { PointerEvent } from "react";
 import { MessageCircle, X } from "lucide-react";
 
 const AssistantPanel = dynamic(
@@ -13,8 +14,84 @@ const AssistantPanel = dynamic(
 export function FloatingStaffAssistant() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [launcherPosition, setLauncherPosition] = useState<{ x: number; y: number } | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  const draggedRef = useRef(false);
+
+  function verticalBounds(size: number) {
+    const safeBottom = document.documentElement.classList.contains("wts-android-webview") ? 48 : 0;
+    const dock = document.querySelector(".sp-dock, .wts-module-dock, .wts-global-portal-nav")?.getBoundingClientRect();
+    return Math.max(8, Math.min(window.innerHeight - 80 - safeBottom, dock ? dock.top - 16 : window.innerHeight) - size);
+  }
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("wts-assistant-launcher-position");
+      if (stored) {
+        const parsed = JSON.parse(stored) as { x?: number; y?: number };
+        if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+          const size = window.matchMedia("(max-width: 640px)").matches ? 58 : 64;
+          setLauncherPosition({
+            x: Math.max(8, Math.min(window.innerWidth - size - 8, parsed.x!)),
+            y: Math.max(8, Math.min(verticalBounds(size), parsed.y!)),
+          });
+        }
+      }
+    } catch { /* Ignore unavailable or invalid local storage. */ }
+  }, []);
+
+  useEffect(() => {
+    if (!launcherPosition) return;
+    const resize = () => {
+      const size = window.matchMedia("(max-width: 640px)").matches ? 58 : 64;
+      setLauncherPosition((current) => current && ({
+        x: Math.max(8, Math.min(window.innerWidth - size - 8, current.x)),
+        y: Math.max(8, Math.min(verticalBounds(size), current.y)),
+      }));
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [launcherPosition]);
+
+  function onLauncherPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    draggedRef.current = false;
+    const rect = event.currentTarget.getBoundingClientRect();
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: rect.left, originY: rect.top, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onLauncherPointerMove(event: PointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+    if (!drag.moved) return;
+    const size = event.currentTarget.offsetWidth;
+    setLauncherPosition({
+      x: Math.max(8, Math.min(window.innerWidth - size - 8, drag.originX + dx)),
+      y: Math.max(8, Math.min(verticalBounds(size), drag.originY + dy)),
+    });
+  }
+
+  function onLauncherPointerUp(event: PointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (!drag.moved) return;
+    const size = event.currentTarget.offsetWidth;
+    const current = launcherPosition || { x: drag.originX, y: drag.originY };
+    const next = {
+      x: current.x + size / 2 < window.innerWidth / 2 ? 8 : window.innerWidth - size - 8,
+      y: Math.max(8, Math.min(verticalBounds(size), current.y)),
+    };
+    draggedRef.current = true;
+    setLauncherPosition(next);
+    try { localStorage.setItem("wts-assistant-launcher-position", JSON.stringify(next)); } catch { /* Position remains usable for this session. */ }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -76,7 +153,15 @@ export function FloatingStaffAssistant() {
         aria-label="Open My Assistant"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        style={launcherPosition ? { left: `${launcherPosition.x}px`, top: `${launcherPosition.y}px`, right: "auto", bottom: "auto" } : undefined}
+        onPointerDown={onLauncherPointerDown}
+        onPointerMove={onLauncherPointerMove}
+        onPointerUp={onLauncherPointerUp}
+        onPointerCancel={onLauncherPointerUp}
+        onClick={() => {
+          if (draggedRef.current) { draggedRef.current = false; return; }
+          setOpen(true);
+        }}
       >
         <span className="assistant-avatar" aria-hidden="true"><span className="assistant-avatar-face"><i /></span></span>
         <span className="assistant-launcher-label">My Assistant</span>
