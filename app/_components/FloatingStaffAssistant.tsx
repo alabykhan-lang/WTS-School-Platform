@@ -18,7 +18,6 @@ export function FloatingStaffAssistant() {
 
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
     const focusFirst = () => panelRef.current?.querySelector<HTMLElement>(
       'button:not([disabled]), a[href], textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
     )?.focus();
@@ -42,8 +41,7 @@ export function FloatingStaffAssistant() {
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKeyDown);
-      if (previous?.isConnected) previous.focus();
-      else launcherRef.current?.focus();
+      launcherRef.current?.focus();
     };
   }, [open]);
 
