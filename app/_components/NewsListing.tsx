@@ -13,8 +13,6 @@ type NewsListingProps = {
 export function NewsListing({ items }: NewsListingProps) {
   const [activeCategory, setActiveCategory] = useState<NewsCategoryId | "all">("all");
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
-  const verifiedItemCount = items.filter((item) => !item.isSample).length;
-
   const categoryCounts = useMemo(() => new Map(
     newsCategories.map((category) => [category.id, items.filter((item) => item.category === category.id).length]),
   ), [items]);
@@ -39,13 +37,7 @@ export function NewsListing({ items }: NewsListingProps) {
         <p>Browse announcements, school activities and future public notices in one place.</p>
       </div>
 
-      {verifiedItemCount === 0 && (
-        <aside className="newsEmpty" aria-label="No verified school news yet">
-          <strong>No verified school news has been added yet.</strong>
-          <p>The clearly labelled sample cards below demonstrate the public layout only. They are not school announcements, events or academic notices.</p>
-        </aside>
-      )}
-
+      {items.length === 0 ? <aside className="newsEmpty" role="status"><strong>No verified announcements are available at this time.</strong><p>Approved school updates will appear here.</p></aside> : <>
       <div className="newsFilters" aria-label="Filter News and Events by category">
         <button type="button" className={activeCategory === "all" ? "isActive" : undefined} aria-pressed={activeCategory === "all"} onClick={() => selectCategory("all")}>All <span>{items.length}</span></button>
         {newsCategories.map((category) => {
@@ -67,6 +59,7 @@ export function NewsListing({ items }: NewsListingProps) {
           Load more updates
         </button>
       )}
+      </>}
     </section>
   );
 }

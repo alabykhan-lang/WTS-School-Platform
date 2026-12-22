@@ -31,13 +31,12 @@ export function NewsCard({ item, variant = "default" }: NewsCardProps) {
       <div className="newsCardCopy">
         <div className="newsCardMeta">
           <span className="newsCategory">{category.label}</span>
-          {item.isSample && <span className="sampleLabel">Sample only</span>}
         </div>
         <time dateTime={item.publishedAt}>{formatNewsPublicationDate(item)}</time>
         <h3><Link href={`/news/${item.slug}`}>{item.title}</Link></h3>
         <p>{item.summary}</p>
         <Link className="newsReadLink" href={`/news/${item.slug}`} aria-label={`Read ${item.title}`}>
-          Read {item.isSample ? "sample" : "update"} <span aria-hidden="true">→</span>
+          Read update <span aria-hidden="true">→</span>
         </Link>
       </div>
     </article>

@@ -68,14 +68,7 @@ export default function Home() {
           <div><p className="eyebrow">NEWS &amp; EVENTS</p><h2 id="latest-news-heading">Latest news and announcements.</h2></div>
           <p>Official public updates will appear here once they have been verified and approved by the school.</p>
         </div>
-        {latestNews.length > 0 ? (
-          <>
-            <p className="newsHomeNotice">No verified school news has been added yet. The clearly labelled entries below are sample layouts, not school updates.</p>
-            <div className="newsGrid newsHomeGrid">{latestNews.map((item) => <NewsCard item={item} key={item.id} />)}</div>
-          </>
-        ) : (
-          <div className="newsHomeEmpty"><strong>No news has been published yet.</strong><p>Approved public announcements and school events will appear here.</p></div>
-        )}
+        {latestNews.length > 0 ? <div className="newsGrid newsHomeGrid">{latestNews.map((item) => <NewsCard item={item} key={item.id} />)}</div> : <div className="newsHomeEmpty"><strong>No verified announcements are available at this time.</strong><p>Approved school updates will appear here.</p></div>}
         <Link className="textLink" href="/news">View all news →</Link>
       </section>
 

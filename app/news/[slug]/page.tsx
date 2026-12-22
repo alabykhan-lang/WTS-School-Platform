@@ -39,7 +39,6 @@ export async function generateMetadata({ params }: NewsArticlePageProps): Promis
       ...(item.publishedAt ? { publishedTime: item.publishedAt } : {}),
       authors: [item.author],
     },
-    robots: item.isSample ? { index: false, follow: true } : undefined,
   };
 }
 
@@ -56,10 +55,10 @@ export default async function NewsArticlePage({ params }: NewsArticlePageProps) 
     <main id="main-content">
       <article className="newsArticle">
         <nav className="newsBreadcrumb" aria-label="Breadcrumb">
-          <Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/news">News &amp; Events</Link><span aria-hidden="true">/</span><span aria-current="page">{item.isSample ? "Sample" : category.label}</span>
+          <Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/news">News &amp; Events</Link><span aria-hidden="true">/</span><span aria-current="page">{category.label}</span>
         </nav>
         <header className="newsArticleHead">
-          <div className="newsCardMeta"><span className="newsCategory">{category.label}</span>{item.isSample && <span className="sampleLabel">Sample only</span>}</div>
+          <div className="newsCardMeta"><span className="newsCategory">{category.label}</span></div>
           <time dateTime={item.publishedAt}>{formatNewsPublicationDate(item)}</time>
           <h1>{item.title}</h1>
           <p>{item.summary}</p>
@@ -74,7 +73,6 @@ export default async function NewsArticlePage({ params }: NewsArticlePageProps) 
         </div>
 
         <div className="newsArticleBody">
-          {item.isSample && <aside className="newsSampleNotice"><strong>Sample content only.</strong> This page is a test of the public news format and does not contain a real school announcement, event or academic notice.</aside>}
           {item.content.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
           <footer>Published by <strong>{item.author}</strong></footer>
         </div>
