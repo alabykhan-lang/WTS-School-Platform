@@ -362,8 +362,7 @@ export function StaffAssistantClient({
         {error && <p className="assistant-inline-error" role="alert">{error}</p>}
         {disabled ? <p className="assistant-inline-error" role="alert">{friendly(policy && !policy.enabled ? "STAFF_ASSISTANT_DISABLED" : "STAFF_ASSISTANT_READS_DISABLED")}</p> : (
           <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); void send(input); }}>
-            <label className="sr-only" htmlFor="assistant-chat-input">Message your assistant</label>
-            <textarea id="assistant-chat-input" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
+            <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
             <button type="submit" disabled={busy || !input.trim()} aria-label="Send message">Send</button>
           </form>
         )}
