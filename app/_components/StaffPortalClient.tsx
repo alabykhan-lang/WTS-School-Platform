@@ -339,8 +339,14 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                 <div className="sp-modules">
                   {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule} />}
                   {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and student records. Admit new pupils and students, update guardian phone numbers, and manage allocations." launch={launchModule} />}
-                  {assistantAllowed && <ModuleCard href="/assistant" icon="assistant" title="School Assistant" description="Ask questions about results and school records in plain language and get answers instantly." />}
-                  <ModuleCard href="/workspace/assistant" icon="assistant" title="My Assistant" description="Your personal assistant — your own classes, subjects, Teaching Compass, notices and scores." />
+                  <ModuleCard
+                    href={assistantAllowed ? "/assistant" : "/workspace/assistant"}
+                    icon="assistant"
+                    title="Assistant"
+                    description={assistantAllowed
+                      ? "Ask about school results and records across your management scope."
+                      : "Ask about your own classes, subjects, duties and school work."}
+                  />
                   <ModuleCard href="/teaching-compass" icon="compass" title="Teaching Compass" description="Second-term schemes, weekly breakdowns and notes — view or download PDF." />
                   <ModuleCard href="/exams" icon="exams" title="Examination Collation Centre" description="Submit CA1, CA2 and Exam questions, track deadlines, and collate examination papers." />
                   {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Record payments and money out, see today's records, class positions and the Cash Book." />}

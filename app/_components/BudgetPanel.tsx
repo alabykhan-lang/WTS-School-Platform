@@ -72,7 +72,7 @@ async function post(body: Record<string, unknown>) {
   return response.json().catch(() => ({ ok: false, code: "ASSISTANT_REQUEST_FAILED" }));
 }
 
-/** Simple own-account bar: tokens, naira and percent, no jargon. */
+/** Simple own-account percentage bar; financial detail stays management-only. */
 export function BudgetBar({ budget, purseIsPlaceholder }: {
   budget?: AccountBudget | null;
   purseIsPlaceholder?: boolean | null;
@@ -82,12 +82,8 @@ export function BudgetBar({ budget, purseIsPlaceholder }: {
   return (
     <div aria-label="Your term assistant allowance" style={{ margin: "10px 0" }}>
       <p style={{ margin: "0 0 4px" }}>
-        <strong>
-          You have {tokens(budget.token_allowance)} tokens this term, {budget.percent_used}% used.
-        </strong>{" "}
-        {tokens(budget.tokens_used)} tokens used · {ngn(budget.used_ngn)} of {ngn(budget.allowance_ngn)} ·{" "}
-        {ngn(budget.remaining_ngn)} left.
-        {purseIsPlaceholder ? " Management has not entered this term's purchase yet, so this is a placeholder estimate." : ""}
+        <strong>{budget.percent_used}% used</strong>
+        {purseIsPlaceholder ? " · Allowance estimate" : ""}
       </p>
       <div
         role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}

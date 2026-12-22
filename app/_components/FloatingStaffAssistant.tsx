@@ -15,12 +15,22 @@ const AssistantPanel = dynamic(
 export function FloatingStaffAssistant() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
   const [launcherPosition, setLauncherPosition] = useState<{ x: number; y: number } | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const draggedRef = useRef(false);
   useVisualViewport(open);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/workspace", { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => { if (active) setAuthenticated(Boolean(payload?.ok)); })
+      .catch(() => { if (active) setAuthenticated(false); });
+    return () => { active = false; };
+  }, [pathname]);
 
   function verticalBounds(size: number) {
     const safeBottom = document.documentElement.classList.contains("wts-android-webview") ? 48 : 0;
@@ -124,7 +134,7 @@ export function FloatingStaffAssistant() {
     };
   }, [open]);
 
-  if (pathname === "/workspace/assistant") return null;
+  if (!authenticated || pathname === "/workspace/assistant") return null;
 
   return (
     <div className="floating-assistant-root">

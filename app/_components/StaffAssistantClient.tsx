@@ -519,8 +519,8 @@ export function StaffAssistantClient({
         )}
         <details className="assistant-info">
           <summary aria-label="Assistant information and settings"><span aria-hidden="true">ⓘ</span> About & settings</summary>
-          <p>Your assistant can help with your own duties, exam slots, Teaching Compass, notices and other school work available to your account.</p>
-          <p>{policy?.writes_enabled ? "Any change needs your confirmation first." : "Changes are off for your account. Your assistant can still help with questions."} {context.usage ? `Today: ${context.usage.used_today} of ${context.usage.daily_cap}.` : ""}</p>
+          <p>Assistant help for the work available to your account.</p>
+          <p>{policy?.writes_enabled ? "Changes require your confirmation." : "Questions and reads are available; changes are off."}</p>
           <BudgetBar budget={context.budget} purseIsPlaceholder={context.purse_is_placeholder} />
           {context.is_management && <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>{showConfig ? "Hide management settings" : "Management settings"}</button>}
           {showConfig && config && <section className="sa-card sa-config" aria-label="Assistant management settings">
@@ -551,8 +551,7 @@ export function StaffAssistantClient({
           {classes.map((c) => <span key={`c-${c.class_key}`} className="sa-chip">{c.class_key}{c.responsibility ? ` (${c.responsibility.replaceAll("_", " ")})` : ""}</span>)}
           {subjects.slice(0, 8).map((s) => <span key={`s-${s.class_key}-${s.subject_name}`} className="sa-chip">{s.subject_name} · {s.class_key}</span>)}
           {context.finance?.site && <span className="sa-chip">{context.finance.site} bursar</span>}
-          {context.usage && <span className="sa-chip">{context.usage.used_today}/{context.usage.daily_cap} today</span>}
-          {context.budget && <span className="sa-chip">{context.budget.token_allowance.toLocaleString("en-NG")} tokens this term · {context.budget.percent_used}% used</span>}
+
         </div>
         <p className="sa-scope">
           This assistant only sees your own account: {(context.tools || []).map((t) => TOOL_LABELS[t] || t).join(" · ") || "nothing right now"}.
