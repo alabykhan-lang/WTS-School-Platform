@@ -15,7 +15,7 @@ function json(payload: unknown, status = 200, session?: Session | null) {
 }
 
 async function compassRpc<T>(name: string, session: Session, extra: Record<string, unknown> = {}): Promise<T> {
-  return callPrivilegedRpc<T>(name, { p_session_id: session.id, p_session_secret: session.secret, ...extra }, 15000);
+  return callPrivilegedRpc<T>(name, { p_session_id: session.id, p_session_secret: session.secret, ...extra }, 25000);
 }
 
 export async function GET(request: NextRequest) {

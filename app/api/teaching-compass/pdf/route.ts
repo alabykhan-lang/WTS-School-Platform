@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       p_session_id: session.id,
       p_session_secret: session.secret,
       p_subject_id: subjectId,
-    }, 15000);
+    }, 25000);
 
     if (payload?.ok === false) {
       const status = SESSION_CODES.has(String(payload.code || "")) ? 401 : payload.code === "FORBIDDEN" ? 403 : 400;
