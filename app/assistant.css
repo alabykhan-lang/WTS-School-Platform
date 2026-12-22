@@ -136,8 +136,19 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
 .assistantWelcome p { margin: 0 auto 18px; max-width: 340px; color: var(--wts-muted); font-size: 14.5px; line-height: 1.55; }
 .assistantWelcome p:last-child { margin-bottom: 0; }
 
+/* Move the whole chat as a unit. The composer stays in flow, so its
+   growing textarea cannot cover the final message or escape the viewport. */
+[data-assistant-keyboard] .assistantShell {
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--assistant-vv-height);
+  transform: translateY(calc(0px - var(--assistant-keyboard-height, 0px)));
+}
+[data-assistant-keyboard] .assistantComposer textarea { min-height: 44px; max-height: min(120px, 25vh); }
+[data-assistant-keyboard] .assistantPushAsk { display: none; }
+
 /* Composer */
-.assistantComposer { position: fixed; z-index: 20; left: 50%; bottom: calc(12px + var(--assistant-vv-bottom, 0px) + env(safe-area-inset-bottom, 0px)); width: min(860px, calc(100% - 24px)); transform: translateX(-50%); margin: 0; background: #fff; border: 1px solid var(--wts-line); border-radius: 12px; padding: 10px 12px 6px; box-shadow: var(--wts-shadow); }
+.assistantComposer { position: relative; flex: none; z-index: 20; width: calc(100% - 24px); box-sizing: border-box; margin: 0 auto calc(12px + env(safe-area-inset-bottom, 0px)); background: #fff; border: 1px solid var(--wts-line); border-radius: 12px; padding: 10px 12px 6px; box-shadow: var(--wts-shadow); }
 .assistantComposer:focus-within { border-color: var(--wts-navy); box-shadow: 0 0 0 3px #7dd4b033; }
 .assistantComposer textarea { display: block; width: 100%; min-height: 84px; max-height: 220px; padding: 8px 4px 6px; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; color: var(--wts-ink); }
 .assistantComposer textarea::placeholder { color: #96a1a6; }
@@ -267,7 +278,8 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
 .assistantChatRow.active { background: #ffffff14; border-left-color: var(--wts-mint); }
 .assistantChatOpen { flex: 1; min-width: 0; border: 0; background: transparent; color: #cbd6e3; text-align: left; padding: 10px; font: inherit; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .assistantChatRow.active .assistantChatOpen { color: var(--wts-mint); font-weight: 700; }
-.assistantChatDelete { border: 0; background: transparent; color: #cbd6e3; font-size: 17px; padding: 4px 9px; cursor: pointer; }
+.assistantChatRow { flex-shrink: 0; }
+.assistantChatDelete { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: #cbd6e3; font-size: 17px; padding: 4px 9px; cursor: pointer; }
 .assistantChatDelete:hover { color: #ffb4ad; }
 .assistantSidebarFoot { border-top: 1px solid #ffffff26; padding-top: 10px; display: grid; gap: 6px; font-size: 11.5px; color: #cbd6e3; }
 .assistantSidebarFoot a { color: var(--wts-mint); font-weight: 700; }
@@ -293,7 +305,7 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
   .assistantPair { grid-template-columns: 1fr; gap: 0; }
   .assistantDocActions, .assistantConfirm, .assistantAnswerActions { margin-left: 54px; }
   .assistantComposerFoot small { max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .assistantComposer { width: calc(100% - 16px); margin: 0; bottom: calc(8px + var(--assistant-vv-bottom, 0px) + env(safe-area-inset-bottom, 0px)); }
+  .assistantComposer { width: calc(100% - 16px); margin-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
   .assistantAttachMenu { max-width: calc(100vw - 34px); }
 }
 

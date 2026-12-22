@@ -1,6 +1,9 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useChats } from "./useChats";
+import { Pencil, Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import { useVisualViewport } from "./useVisualViewport";
 import { ModelConfigPanel } from "./ModelConfigPanel";
 import { BudgetBar, BudgetPanel, type AccountBudget } from "./BudgetPanel";
 
@@ -15,12 +18,11 @@ function attachIcon(kind: "sheet" | "photo" | "file") {
 type Attachment = { id: string; name: string; kind: "sheet" | "photo" | "file"; text: string; rows: number; preview?: string; uploading?: boolean; failed?: boolean; note?: string };
 type Message = { role: "user" | "assistant"; content: string; failed?: boolean; doc?: CardDoc; document?: boolean; files?: Attachment[]; sheet?: string; sheetName?: string; sheetKind?: "sheet" | "photo" | "file" };
 type Model = { id: string; label: string; description?: string; url?: string; providerId?: string };
-type Thread = { id: string; title: string; messages: Message[]; updatedAt: number };
 type Person = { id?: string; full_name?: string };
 type SharedModelInfo = { model: string; label?: string; url?: string; has_key?: boolean };
 type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person; budget?: AccountBudget | null; budget_summary?: { purse_is_placeholder?: boolean } | null };
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
-type Job = { threadId: string; messages: Message[]; started: number; jobId?: string };
+type Job = { threadId: string; started: number; jobId?: string };
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
 type NoticeDetail = { notification_id: string; kind: string; title: string; body: string; created_at: string; class_label?: string | null; subject?: string | null; session?: string | null; term?: string | null; actor?: string | null; learners: { id: string; name: string; admno?: string | null }[]; changes: { student: string; component: string | null; old: number | null; new: number | null }[] };
 
@@ -263,31 +265,12 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [loadError, setLoadError] = useState("");
   const [stored, setStoredKey] = useState("");
   const [settings, setSettings] = useState<Stored>({ models: FALLBACK_MODELS, defaultModel: FALLBACK_MODELS[0].id, providerKey: "", providerUrl: DEFAULT_URL, providerId: "yeta", effort: "low", usagePercent: 100, perReplyCost: 1, usageDays: 30, usageUntil: 0, keys: {} });
-  const [threads, setThreads] = useState<Thread[]>([]);
-  const [activeId, setActiveId] = useState("");
+  const chats = useChats<Message>("management", !!config?.person?.id, config?.person?.id);
+  const { threads, activeId, select: setActiveId, update: updateThread } = chats;
+  const [archived, showArchived] = useState(false);
   const [tab, setTab] = useState<"chats" | "models" | "usage">("chats");
 
-  // Android Chrome has both resize and overlay keyboard modes. Keep fixed UI
-  // inside the visual viewport in either mode, rather than trusting innerHeight.
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const syncViewport = () => {
-      const bottom = Math.max(0, window.innerHeight - (viewport.offsetTop + viewport.height));
-      document.documentElement.style.setProperty("--assistant-vv-top", `${Math.max(0, viewport.offsetTop)}px`);
-      document.documentElement.style.setProperty("--assistant-vv-bottom", `${bottom}px`);
-      document.documentElement.style.setProperty("--assistant-vv-height", `${viewport.height}px`);
-    };
-    syncViewport();
-    viewport.addEventListener("resize", syncViewport);
-    viewport.addEventListener("scroll", syncViewport);
-    window.addEventListener("resize", syncViewport);
-    return () => {
-      viewport.removeEventListener("resize", syncViewport);
-      viewport.removeEventListener("scroll", syncViewport);
-      window.removeEventListener("resize", syncViewport);
-    };
-  }, []);
+  useVisualViewport();
 
   // The Test button is gone from the bar, so `?test=1` is how a tester still
   // gets free turns without touching the balance.
@@ -377,7 +360,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         const personId = String(value.person?.id || "signed-in-user");
         setConfig(value as AssistantConfig);
         const settingsKey = `wts-assistant-settings:${personId}`;
-        const chatKey = `wts-assistant-chats:${personId}`;
+
         setStoredKey(settingsKey);
         const loaded = readStored(settingsKey, value as AssistantConfig);
         // A proprietor answers through the model the owner set for the school,
@@ -424,17 +407,6 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           setNotify(wanted === "on" && (!("Notification" in window) || Notification.permission === "granted") ? "on" : wanted === "denied" ? "denied" : "off");
         } catch { setNotify("off"); }
         setForm({ id: "", label: "", url: loaded.providerUrl, key: loaded.providerKey, provider: loaded.providerId, effort: loaded.effort });
-        let list: Thread[] = [];
-        try {
-          const raw = JSON.parse(localStorage.getItem(chatKey) || "[]");
-          if (Array.isArray(raw)) list = raw.filter((item) => item && typeof item === "object").slice(0, 60);
-        } catch { list = []; }
-        if (!list.length) list = [{ id: crypto.randomUUID(), title: "New chat", messages: [], updatedAt: Date.now() }];
-        setThreads(list);
-        const wantedChat = new URLSearchParams(window.location.search).get("chat");
-        const backTo = list.find((item) => item.id === wantedChat);
-        setActiveId(backTo ? backTo.id : list[0].id);
-        if (wantedChat) window.history.replaceState(null, "", window.location.pathname);
         // `?failtest=1` puts the failure banner on the page without waiting for
         // a real failure, so the tester can see the exact wording.
         if (new URLSearchParams(window.location.search).has("failtest")) {
@@ -454,8 +426,6 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           const loaded = readStored("wts-assistant-settings:preview", mock);
           setSettings(loaded);
           setForm({ id: "", label: "", url: loaded.providerUrl, key: loaded.providerKey, provider: loaded.providerId, effort: loaded.effort });
-          const fresh: Thread = { id: crypto.randomUUID(), title: "New chat", messages: [], updatedAt: Date.now() };
-          setThreads([fresh]); setActiveId(fresh.id);
           if (new URLSearchParams(window.location.search).has("failtest")) setNotice(bannerText(mock.is_owner === true));
           return;
         }
@@ -469,10 +439,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   useEffect(() => { if (stored) localStorage.setItem(stored, JSON.stringify(settings)); }, [settings, stored]);
   useEffect(() => {
-    if (!config?.person?.id || !threads.length) return;
-    localStorage.setItem(`wts-assistant-chats:${config.person.id}`, JSON.stringify(threads));
-  }, [threads, config]);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [activeId, threads]);
+    const list = endRef.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [activeId, threads]);
   // A visible count, so a slow answer never looks stuck.
   useEffect(() => {
     if (!busy) { setElapsed(0); return; }
@@ -615,11 +584,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     resumed.current = true;
     let job: Job | null = null;
     try { job = JSON.parse(localStorage.getItem(`wts-assistant-job:${config.person.id}`) || "null"); } catch { job = null; }
-    if (!job?.threadId || !Array.isArray(job.messages) || !job.messages.length) return;
+    if (!job?.threadId || !job.jobId) return;
     const thread = threads.find((item) => item.id === job.threadId);
     if (thread?.messages.slice(-1)[0]?.role !== "user") { try { localStorage.removeItem(`wts-assistant-job:${config.person.id}`); } catch { /* ignore */ } return; }
-    // The saved thread can hold more history than the job record, so keep the longer one.
-    const messages = thread && thread.messages.length > job.messages.length ? thread.messages : job.messages;
+    const messages = thread.messages;
     setActiveId(job.threadId);
     setTab("chats");
     void run(job.threadId, messages, job.jobId, job.started);
@@ -632,10 +600,10 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         const key = `wts-assistant-job:${config.person.id}`;
         let job: Job | null = null;
         try { job = JSON.parse(localStorage.getItem(key) || "null"); } catch { job = null; }
-        if (job?.threadId && Array.isArray(job.messages) && job.messages.length && job.jobId) {
+        if (job?.threadId && job.jobId) {
           const thread = threads.find((item) => item.id === job.threadId);
           if (thread?.messages.slice(-1)[0]?.role === "user") {
-            const messages = thread.messages.length > job.messages.length ? thread.messages : job.messages;
+            const messages = thread.messages;
             setActiveId(job.threadId);
             setTab("chats");
             void run(job.threadId, messages, job.jobId, job.started);
@@ -905,38 +873,19 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     return new Date(then).toLocaleDateString();
   }
 
-  function newChat() {
-    const item: Thread = { id: crypto.randomUUID(), title: "New chat", messages: [], updatedAt: Date.now() };
-    setThreads((current) => [item, ...current]);
-    setActiveId(item.id);
-    setApproval(null); setNotice(""); setTab("chats"); setDrawer(false);
+  function leaveTopic() {
+    if (busy || reading || attaching) return false;
+    if ((draft.trim() || pending.length) && !window.confirm("Discard the unsent message?")) return false;
+    pending.forEach(item => removePending(item.id));
+    setDraft(""); setApproval(null); setNotice("");
+    return true;
+  }
+
+  function openTopic(id?: string) {
+    if (!leaveTopic()) return;
+    if (id) chats.select(id); else chats.create();
+    showArchived(false); setTab("chats"); setDrawer(false);
     if (viewNow()?.type !== "chat") pushView({ type: "chat" });
-  }
-
-  function updateThread(id: string, messages: Message[]) {
-    const title = messages[0]?.role === "user" ? messages[0].content.slice(0, 46) : "New chat";
-    setThreads((current) => {
-      const known = current.some((thread) => thread.id === id);
-      const next = known
-        ? current.map((thread) => thread.id === id ? { ...thread, messages, title: thread.title === "New chat" ? title : thread.title, updatedAt: Date.now() } : thread)
-        : [{ id, title, messages, updatedAt: Date.now() }, ...current];
-      return next.sort((a, b) => b.updatedAt - a.updatedAt);
-    });
-  }
-
-  function removeThread(id: string) {
-    setThreads((current) => {
-      const gone = current.find((thread) => thread.id === id);
-      gone?.messages.forEach((message) => message.files?.forEach((file) => file.preview && URL.revokeObjectURL(file.preview)));
-      const next = current.filter((thread) => thread.id !== id);
-      if (!next.length) {
-        const fresh: Thread = { id: crypto.randomUUID(), title: "New chat", messages: [], updatedAt: Date.now() };
-        setActiveId(fresh.id);
-        return [fresh];
-      }
-      if (id === activeId) setActiveId(next[0].id);
-      return next;
-    });
   }
 
   function applyModels(next: Model[], defaultModel?: string) {
@@ -1524,7 +1473,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       return { role: message.role, content: `${message.content}\n\n${blocks.join("\n\n")}` };
     });
     let jobId = existingJobId || "";
-    if (key) localStorage.setItem(key, JSON.stringify({ threadId, messages: wire, started, jobId: jobId || undefined } satisfies Job));
+    // Store only a resume pointer after enqueue, never messages or file text.
     let settled = false;
     setBusy(true); setBusyThread(threadId); setNotice("");
     const host = hostOf(settings.providerUrl || DEFAULT_URL);
@@ -1592,7 +1541,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         }
         jobId = String(startValue?.job_id || "");
         if (!jobId) throw new Error(messageFor("ASSISTANT_REQUEST_FAILED", "The request failed."));
-        if (key) localStorage.setItem(key, JSON.stringify({ threadId, messages: wire, started, jobId } satisfies Job));
+        if (key) localStorage.setItem(key, JSON.stringify({ threadId, started, jobId } satisfies Job));
       }
 
       let firstPoll = true;
@@ -1773,14 +1722,14 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     }
   }
 
-  if (!config) {
+  if (!config || !chats.ready) {
     return <main className="assistantGate">
       <div className="assistantGateCard">
         <img src="/images/logo.webp" alt="" />
         <p className="assistantEyebrow">WAY TO SUCCESS</p>
         <h1>{loadError ? "Access check" : "Opening your workspace"}</h1>
-        <p>{(loadError || "Checking your signed-in account…").replace(/^(ACCESS|SLOW):/, "")}</p>
-        {loadError.startsWith("SLOW:") && <button type="button" onClick={() => window.location.reload()}>Try again</button>}
+        <p>{(loadError || chats.error || "Checking your signed-in account…").replace(/^(ACCESS|SLOW):/, "")}</p>
+        {(chats.error || loadError.startsWith("SLOW:")) && <button type="button" onClick={() => window.location.reload()}>Try again</button>}
         {loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in again instead</a>}
         {!!loadError && !loadError.startsWith("SLOW:") && <a href="/portal/sign-in?return_to=%2Fassistant">Sign in to the Chat Assistant</a>}
         {!!loadError && <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}
@@ -1971,6 +1920,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {busy && busyThread && busyThread !== activeThread?.id && <p className="assistantMuted assistantElsewhere">Still working in another chat. You can keep reading here.</p>}
         <div ref={endRef}/>
       </div>
+      {chats.error && <div className="assistantNotice" role="alert">{chats.error}</div>}
       {notice && <div className="assistantNotice" role="status">{notice}</div>}
       <form className="assistantComposer" onSubmit={send}>
         {!!pending.length && <div className="assistantSheetRow">
@@ -2124,12 +2074,24 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     {drawer && <button className="assistantScrim" type="button" aria-label="Close menu" onClick={() => setDrawer(false)}/>}
     <aside className={`assistantSidebar ${drawer ? "open" : ""}`}>
       <div className="assistantBrand"><img src="/images/logo.webp" alt=""/><div><strong>Way to Success</strong><span>{config.is_owner ? "Developer workspace" : "Proprietor workspace"}</span></div></div>
-      <button className="assistantNew" type="button" onClick={newChat}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New chat</button>
+      <button className="assistantNew" type="button" disabled={busy || reading || attaching} onClick={() => openTopic()}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New chat</button>
       <div className="assistantChatList">
-        <p className="assistantListLabel">Your chats</p>
-        {threads.map((thread) => <div key={thread.id} className={`assistantChatRow ${thread.id === activeId ? "active" : ""}`}>
-          <button type="button" className="assistantChatOpen" onClick={() => { setActiveId(thread.id); setApproval(null); setTab("chats"); setDrawer(false); }}>{thread.id === busyThread && <i className="assistantWorkDot" aria-label="Working"/>}{thread.title || "New chat"}</button>
-          <button type="button" className="assistantChatDelete" aria-label="Delete chat" onClick={() => removeThread(thread.id)}>×</button>
+        <button className="assistantChatDelete" type="button" onClick={() => showArchived(!archived)}>{archived ? "Back to chats" : "Archived chats"}</button>
+        <p className="assistantListLabel">{archived ? "Archived" : "Your chats"} {chats.saving && " · Saving…"}</p>
+        {threads.filter(t => t.archived === archived).map(thread => <div key={thread.id} className={`assistantChatRow ${thread.id === activeId ? "active" : ""}`}>
+          <button type="button" className="assistantChatOpen" disabled={archived || busy || attaching || reading} title={thread.title} onClick={() => openTopic(thread.id)}>{thread.title}</button>
+          <button type="button" className="assistantChatDelete" aria-label="Rename chat" onClick={() => {
+            const title = window.prompt("Rename chat", thread.title);
+            if (title) chats.rename(thread.id, title);
+          }}><Pencil size={16}/></button>
+          <button type="button" className="assistantChatDelete" disabled={busy || attaching || reading} aria-label={archived ? "Restore chat" : "Archive chat"} onClick={() => {
+            if (thread.id !== activeId || leaveTopic()) { chats.archive(thread.id); showArchived(false); }
+          }}>{archived ? <ArchiveRestore size={16}/> : <Archive size={16}/>}</button>
+          <button type="button" className="assistantChatDelete" disabled={busy || attaching || reading} aria-label="Delete chat" onClick={() => {
+            if (!window.confirm(`Permanently delete “${thread.title}” and its messages?`) || (thread.id === activeId && !leaveTopic())) return;
+            thread.messages.forEach(m => m.files?.forEach(file => file.preview && URL.revokeObjectURL(file.preview)));
+            chats.remove(thread.id);
+          }}><Trash2 size={16}/></button>
         </div>)}
       </div>
       <div className="assistantSidebarFoot">

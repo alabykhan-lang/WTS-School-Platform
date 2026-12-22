@@ -5,14 +5,17 @@ import { useEffect, useRef, useState } from "react";
 import { ModelConfigPanel } from "./ModelConfigPanel";
 import { BudgetBar, BudgetPanel, type AccountBudget } from "./BudgetPanel";
 import { useVisualViewport } from "./useVisualViewport";
-import { Paperclip, X, FileText } from "lucide-react";
+import { Archive, ArchiveRestore, Ellipsis, FileText, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { useChats } from "./useChats";
+import styles from "./StaffChats.module.css";
 
 type Policy = { enabled: boolean; reads_enabled: boolean; writes_enabled: boolean; daily_cap: number };
 type Override = { enabled: boolean | null; reads_enabled: boolean | null; writes_enabled: boolean | null; daily_cap: number | null };
 type Context = {
   ok: boolean;
   code?: string;
-  person?: { full_name?: string; staff_number?: string | null; designation?: string };
+  person?: { person_id?: string; full_name?: string; staff_number?: string | null; designation?: string };
   is_management?: boolean;
   roles?: string[];
   policy?: Policy;
@@ -39,7 +42,7 @@ type ExamDraft = {
   answer_key?: string; submitted_text?: string; instructions?: string;
 };
 type Attachment = { id: string; file: File; url: string; isImage: boolean };
-type Message = { role: "user" | "assistant"; content: string; approval?: Approval; done?: string; document?: ReportDocument; attachments?: Attachment[] };
+type Message = { role: "user" | "assistant"; content: string; approval?: Approval; document?: ReportDocument; attachments?: Attachment[] };
 type Config = {
   ok: boolean;
   default?: Policy;
@@ -219,7 +222,9 @@ export function StaffAssistantClient({
 }) {
   const [context, setContext] = useState<Context | null>(initialContext || null);
   const [error, setError] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
+  const chats = useChats<Message>("staff", !!context, context?.person?.person_id);
+  const active = chats.threads.find((thread) => thread.id === chats.activeId);
+  const messages = active?.messages ?? [];
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
@@ -229,6 +234,17 @@ export function StaffAssistantClient({
   const [showConfig, setShowConfig] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
+  const [preparing, setPreparing] = useState(false);
+  const locked = busy || preparing || !!draftBusy;
+  function changeChat(action: () => void) {
+    if (locked) return;
+    if ((input.trim() || attachments.length) && !window.confirm("Discard your unsent message and switch chats?")) return;
+    attachments.forEach(({ url }) => URL.revokeObjectURL(url));
+    setAttachments([]);
+    setAttachmentError("");
+    setInput("");
+    action();
+  }
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   useVisualViewport(true);
@@ -243,7 +259,10 @@ export function StaffAssistantClient({
       .catch(() => setError(friendly()));
   }, []);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+  useEffect(() => {
+    const list = endRef.current?.parentElement;
+    list?.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+  }, [messages, busy]);
 
   async function loadDrafts() {
     const { payload } = await post({ action: "exam_drafts_list" }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
@@ -304,10 +323,10 @@ export function StaffAssistantClient({
 
   async function send(text: string) {
     const trimmed = text.trim() || (attachments.length ? "Please look at the attached file(s)." : "");
-    if (!trimmed || busy) return;
+    if (!trimmed || locked || !active) return;
     const currentAttachments = attachments;
     const next: Message[] = [...messages, { role: "user", content: trimmed, attachments: currentAttachments }];
-    setMessages(next);
+    chats.update(chats.activeId, next);
     setInput(""); setAttachments([]); setAttachmentError("");
     setBusy(true);
     // Older messages travel as text; name their attachments so the model
@@ -336,7 +355,7 @@ export function StaffAssistantClient({
         ...(payload.budget ? { budget: payload.budget as AccountBudget } : {}),
       });
     }
-    setMessages([...next, {
+    chats.update(chats.activeId, [...next, {
       role: "assistant",
       content: payload.ok
         ? String(payload.text || "")
@@ -346,11 +365,17 @@ export function StaffAssistantClient({
     }]);
   }
 
+  // Save the outcome as text; approval tokens do not survive a reload.
+  function finishApproval(index: number, outcome: string) {
+    chats.update(chats.activeId, messages.map((message, i) => i === index
+      ? { ...message, approval: undefined, content: `${message.content}\n\n${outcome}` }
+      : message));
+  }
+
   async function confirm(index: number, approval: Approval) {
     setBusy(true);
     const { payload } = await post({ approval_token: approval.token })
       .catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
-    setBusy(false);
     if (payload.ok && approval.scope) {
       const refreshed = await post({ action: "config_read" }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
       if (refreshed.payload.ok) setConfig(refreshed.payload as Config);
@@ -360,15 +385,14 @@ export function StaffAssistantClient({
       }
     }
     if (payload.ok) void loadDrafts();
-    setMessages((current) => current.map((m, i) => i === index
-      ? { ...m, approval: undefined, done: payload.ok
+    setBusy(false);
+    finishApproval(index, payload.ok
         ? approval.scope
           ? `Saved: ${approval.label}. Verified from the policy record.`
           : approval.kind === "exam_draft_save"
             ? "Draft saved. Review it in My exam drafts below, approve it yourself, then submit it yourself — nothing has been submitted yet."
             : `Saved and verified: ${approval.summary || approval.label}`
-        : `That could not be saved or verified. ${String(payload.code || "Please review the current setting and try again.")}` }
-      : m));
+        : `That could not be saved or verified. ${String(payload.code || "Please review the current setting and try again.")}`);
   }
 
   async function viewDraft(draft: ExamDraft) {
@@ -385,7 +409,7 @@ export function StaffAssistantClient({
       action: "exam_draft_approve", draftId: draft.id, contentHash: draft.content_hash,
     }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
     setDraftBusy("");
-    setMessages((current) => [...current, {
+    chats.update(chats.activeId, [...messages, {
       role: "assistant",
       content: payload.ok
         ? `Approved by you: "${draft.title}". It is still not submitted — tap Submit in My exam drafts when you are ready.`
@@ -402,7 +426,7 @@ export function StaffAssistantClient({
       idempotencyKey: `${draft.id}:${draft.content_hash}`,
     }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
     setDraftBusy("");
-    setMessages((current) => [...current, {
+    chats.update(chats.activeId, [...messages, {
       role: "assistant",
       content: payload.ok
         ? payload.already_submitted
@@ -421,16 +445,20 @@ export function StaffAssistantClient({
   }
 
   async function saveConfig(scope: string, key: string, policy: Override | Policy): Promise<boolean> {
-    const { payload } = await post({ action: "config_save", scope, key, policy });
+    if (locked) return false;
+    setBusy(true);
+    const { payload } = await post({ action: "config_save", scope, key, policy })
+      .catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    setBusy(false);
     if (payload.ok && payload.approval) {
-      setMessages((current) => [...current, {
+      chats.update(chats.activeId, [...messages, {
         role: "assistant",
         content: `Review ${scope}${key ? ` ${key}` : ""}: ${JSON.stringify((payload.approval as Approval).before ?? "inherited / none")} → ${JSON.stringify((payload.approval as Approval).policy || {})}. Nothing changes until you confirm.`,
         approval: payload.approval as Approval,
       }]);
       return false;
     }
-    setMessages((current) => [...current, { role: "assistant", content: friendly(String(payload.code || "")) }]);
+    chats.update(chats.activeId, [...messages, { role: "assistant", content: friendly(String(payload.code || "")) }]);
     return false;
   }
 
@@ -445,8 +473,8 @@ export function StaffAssistantClient({
       </main>
     );
   }
-  if (!context) {
-    return <main className="sa-page"><div className="sa-card"><p>Loading your assistant…</p></div></main>;
+  if (!context || !chats.ready || !active) {
+    return <main className="sa-page"><div className="sa-card">{chats.error ? <p role="alert">{chats.error}</p> : <p role="status">Loading your assistant…</p>}</div></main>;
   }
 
   const person = context.person || {};
@@ -456,11 +484,48 @@ export function StaffAssistantClient({
   const classes = context.allocations?.classes || [];
 
   if (mode === "panel" || mode === "page") {
+    const archived = chats.threads.filter((thread) => thread.archived);
     return (
       <div className={mode === "panel" ? "assistant-chat-shell" : "assistant-simple-page"}>
         {mode === "page" && <header className="assistant-page-brand"><span className="assistant-avatar assistant-avatar-small" aria-hidden="true"><span className="assistant-avatar-face"><i /></span></span><span>My Assistant</span></header>}
+        <div className={styles.toolbar} role="group" aria-label="Chats">
+          <button type="button" disabled={locked} onClick={() => changeChat(chats.create)}><Plus size={16} aria-hidden />New chat</button>
+          <select aria-label="Chat history" disabled={locked} value={active.id} title={active.title}
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              changeChat(() => chats.select(id));
+            }}>
+            {chats.threads.filter((thread) => !thread.archived).map((thread) => (
+              <option key={thread.id} value={thread.id}>{thread.title}</option>
+            ))}
+          </select>
+          <Menu.Root>
+            <Menu.Trigger disabled={locked} aria-label="Chat options" title="Chat options"><Ellipsis size={20} aria-hidden /></Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content className={styles.menu} align="end" sideOffset={4} collisionPadding={8}>
+                <Menu.Item onSelect={() => {
+                  const title = window.prompt("Rename chat", active.title)?.trim();
+                  if (title && title !== active.title) chats.rename(active.id, title);
+                }}><Pencil size={16} aria-hidden />Rename chat</Menu.Item>
+                <Menu.Item onSelect={() => changeChat(() => chats.archive(active.id))}><Archive size={16} aria-hidden />Archive chat</Menu.Item>
+                <Menu.Item onSelect={() => {
+                  if (window.confirm(`Permanently delete “${active.title}” and its messages?`)) {
+                    changeChat(() => chats.remove(active.id));
+                  }
+                }}><Trash2 size={16} aria-hidden />Delete chat</Menu.Item>
+                {archived.length > 0 && <Menu.Label className={styles.label}>Archived chats</Menu.Label>}
+                {archived.map((thread) => (
+                  <Menu.Item key={thread.id} onSelect={() => changeChat(() => chats.archive(thread.id))}>
+                    <ArchiveRestore size={16} aria-hidden />Restore “{thread.title}”
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+        {chats.error && <p className="assistant-inline-error" role="alert">{chats.error}</p>}
         {!messages.length && (
-          <div className="assistant-welcome">
+          <div className={`assistant-welcome ${styles.welcome}`}>
             <p className="assistant-greeting">Hello {person.full_name?.trim().split(/\s+/)[0] || "there"}, what can I do for you?</p>
             <p className="assistant-welcome-note">Pick a topic or ask me anything.</p>
             <div className="assistant-suggestions">
@@ -469,7 +534,7 @@ export function StaffAssistantClient({
                 "Which exam slots are assigned to me?",
                 "Help me with my Teaching Compass",
                 "Any new notices for me?",
-              ].map((starter) => <button key={starter} type="button" disabled={Boolean(disabled)} onClick={() => void send(starter)}>{starter}</button>)}
+              ].map((starter) => <button key={starter} type="button" disabled={locked || Boolean(disabled)} onClick={() => void send(starter)}>{starter}</button>)}
             </div>
           </div>
         )}
@@ -485,10 +550,9 @@ export function StaffAssistantClient({
             <p>{message.content}</p>
             {message.approval && <div className="sa-approval"><strong>Confirm before saving</strong><span>{message.approval.summary || message.approval.label}</span><div>
               <button type="button" className="sa-btn" disabled={busy} onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
-              <button type="button" className="sa-btn sa-btn-ghost" disabled={busy} onClick={() => setMessages((current) => current.map((m, i) => i === index ? { ...m, approval: undefined, done: "Cancelled. Nothing was saved." } : m))}>Cancel</button>
+              <button type="button" className="sa-btn sa-btn-ghost" disabled={busy} onClick={() => finishApproval(index, "Cancelled. Nothing was saved.")}>Cancel</button>
             </div></div>}
             {message.document && <p className="sa-done"><a className="sa-btn" href={`/api/staff-assistant?card=${encodeURIComponent(message.document.student)}&class=${encodeURIComponent(message.document.classKey)}&term=${encodeURIComponent(message.document.term)}&session=${encodeURIComponent(message.document.session)}&format=pdf`}>Download report card — {message.document.name}</a></p>}
-            {message.done && <p className="sa-done">{message.done}</p>}
           </div>)}
           {busy && <p className="sa-busy" role="status">Working<span className="assistant-typing" aria-label="…"><i /><i /><i /></span></p>}
           <div ref={endRef} />
@@ -510,10 +574,15 @@ export function StaffAssistantClient({
             )}
             {attachmentError && <p className="assistant-inline-error" role="alert">{attachmentError}</p>}
             <div className="assistant-composer-row">
-              <input ref={fileInputRef} hidden type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" aria-label="Attach images or files" onChange={(event) => { const files = [...(event.target.files || [])]; event.currentTarget.value = ""; void pickFiles(files); }} />
-              <button type="button" className="assistant-attach-button" aria-label="Attach images or files" onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
-              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onFocus={() => window.setTimeout(() => endRef.current?.scrollIntoView({ block: "nearest" }), 250)} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
-              <button type="submit" disabled={busy || (!input.trim() && !attachments.length)} aria-label="Send message">Send</button>
+              <input ref={fileInputRef} hidden type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" aria-label="Attach images or files" onChange={(event) => {
+                const files = [...(event.target.files || [])];
+                event.currentTarget.value = "";
+                setPreparing(true);
+                void pickFiles(files).finally(() => setPreparing(false));
+              }} />
+              <button type="button" disabled={locked} className="assistant-attach-button" aria-label="Attach images or files" onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
+              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
+              <button type="submit" disabled={locked || (!input.trim() && !attachments.length)} aria-label="Send message">Send</button>
             </div>
           </form>
         )}
@@ -662,7 +731,7 @@ export function StaffAssistantClient({
                   <button type="button" className="sa-btn" disabled={busy}
                     onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
                   <button type="button" className="sa-btn sa-btn-ghost" disabled={busy}
-                    onClick={() => setMessages((current) => current.map((m, i) => i === index ? { ...m, approval: undefined, done: "Cancelled. Nothing was saved." } : m))}>Cancel</button>
+                    onClick={() => finishApproval(index, "Cancelled. Nothing was saved.")}>Cancel</button>
                 </div>
               </div>
             )}
@@ -673,7 +742,6 @@ export function StaffAssistantClient({
                 </a>
               </p>
             )}
-            {message.done && <p className="sa-done">{message.done}</p>}
           </div>
         ))}
         {busy && <p className="sa-busy" role="status">Working…</p>}
