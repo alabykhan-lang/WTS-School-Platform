@@ -42,7 +42,7 @@ assert.match(route, /Never open with "Here is what the records returned"/);
 // A test turn leaves the proprietor's balance alone, and a subject can be
 // broken down on request.
 assert.match(route, /const isTestRun = body\.test === true \|\| request\.headers\.get\("x-assistant-test"\) === "1";/);
-assert.match(worker, /!isTestRun && payloadResult\.ok === true/);
+assert.match(worker, /current\.budgetTest = isTestRun;/);
 assert.match(route, /school_assistant_job_enqueue/);
 assert.match(route, /\/api\/assistant\/jobs\/run/);
 // Breakdown without a subject returns every subject in the one call, so the
@@ -97,16 +97,20 @@ assert.match(route, /The connected school systems did not finish this request/);
 assert.match(route, /async function classCatalog/);
 assert.match(route, /classes: classes.map\(\(row\) => row.label\)/);
 
-// The proprietor's own answers charge the meter on the server; a developer
-// test never moves it, and the client shows the returned balance.
-assert.match(route, /async function chargeUsage/);
+// Term token budget: every provider attempt charges the account's
+// allowance on the server; a developer test never moves it, the cap is
+// checked before each model round, and the client shows the returned bar.
+assert.match(route, /async function budgetGate/);
+assert.match(route, /recordModelUse\(current, "proprietor", attempts, budgetPerson, !current\.budgetTest\)/);
+assert.match(route, /ASSISTANT_BUDGET_EXHAUSTED/);
 // A shed job write gets one clean retry instead of failing the turn.
 assert.match(route, /async function writeJob/);
 assert.match(route, /57014\|statement timeout/);
-assert.match(route, /if \(!isAdmin && !isTestRun && answer\.ok === true\)/);
+assert.match(route, /answer\.budget = budget\.account;/);
 const ui = await readFile(new URL("../app/_components/ProprietorAssistant.tsx", import.meta.url), "utf8");
 const assistantCss = await readFile(new URL("../app/assistant.css", import.meta.url), "utf8");
-assert.match(ui, /config\.is_owner && <div className="assistantCard">\s*<h2>Set the balance<\/h2>[\s\S]{0,400}<label><span>Balance \(%\)<\/span><input/, "the balance fields still show for a proprietor");
+assert.match(ui, /<BudgetPanel \/>/, "management budget panel shows in Usage");
+assert.match(ui, /<BudgetBar budget=\{config\.budget\}/, "own term allowance bar shows");
 assert.match(ui, /const charged = value\.usage as/);
 assert.doesNotMatch(ui, /current\.usagePercent - current\.perReplyCost/, "the client still counts the answer itself");
 

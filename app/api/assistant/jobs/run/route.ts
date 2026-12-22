@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { callPrivilegedRpc, noStoreHeaders, resultErrorResponse } from "../../../identity/_lib";
-import { chargeUsage, currentSession, readSchoolModel, runTurnFor, schoolModelSettings } from "../../engine";
+import { budgetViewFor, currentSession, proprietorBudgetPerson, readSchoolModel, runTurnFor, schoolModelSettings } from "../../engine";
 import type { CurrentSession, ModelSettings } from "../../engine";
 
 export const runtime = "nodejs";
@@ -96,12 +96,21 @@ export async function POST(request: NextRequest) {
       }).catch(() => null);
     };
 
+    current.budgetTest = isTestRun;
+    current.budgetPerson = proprietorBudgetPerson(current);
     let payloadResult: Record<string, unknown>;
     try {
       payloadResult = await runTurnFor(current, settings, messages, Date.now());
-      if (!isTestRun && payloadResult.ok === true) {
-        const charged = await chargeUsage(current);
-        if (charged) payloadResult.usage = charged;
+      if (payloadResult.ok === true) {
+        const budget = await budgetViewFor(current.budgetPerson).catch(() => null);
+        if (budget) {
+          payloadResult.budget = budget.account;
+          payloadResult.usage = {
+            percent: Math.max(0, Math.round((100 - budget.account.percent_used) * 10) / 10),
+            cost: 0, days: 0, until: 0,
+          };
+          if (budget.account.warning_80) payloadResult.budget_warning = true;
+        }
       }
     } catch (caught) {
       const failure = caught as Error;

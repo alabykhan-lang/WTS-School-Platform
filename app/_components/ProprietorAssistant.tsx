@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ModelConfigPanel } from "./ModelConfigPanel";
+import { BudgetBar, BudgetPanel, type AccountBudget } from "./BudgetPanel";
 
 type CardDoc = { student: string; classKey: string; term: string; session: string; name?: string };
 /** One small mark for the kind of file that rides on a message. */
@@ -17,7 +18,7 @@ type Model = { id: string; label: string; description?: string; url?: string; pr
 type Thread = { id: string; title: string; messages: Message[]; updatedAt: number };
 type Person = { id?: string; full_name?: string };
 type SharedModelInfo = { model: string; label?: string; url?: string; has_key?: boolean };
-type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person };
+type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person; budget?: AccountBudget | null; budget_summary?: { purse_is_placeholder?: boolean } | null };
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
 type Job = { threadId: string; messages: Message[]; started: number; jobId?: string };
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
@@ -88,6 +89,7 @@ const ERRORS: Record<string, string> = {
   STAFF_SESSION_REQUIRED: "Your sign-in expired. Reload the page and sign in again.",
   STAFF_SESSION_NOT_ACTIVE: "Your sign-in expired. Reload the page and sign in again.",
   PROPRIETOR_ACCESS_REQUIRED: "School Assistant is available to the Proprietor and Vice Principal only.",
+  ASSISTANT_BUDGET_EXHAUSTED: "You have used your assistant allowance for this term. Add a purchase or top up from the reserve in Usage.",
   STAFF_SUSPENDED: "This account is suspended. Please contact school management.",
   ACCOUNT_NOT_ACTIVE: "No password is set on this account yet. Use Forgot Password on the sign-in page with your staff email and the school key, then sign in with the new one.",
   ACCOUNT_TEMPORARILY_LOCKED: "This account is locked after failed attempts. It unlocks on its own, or set a new password in Forgot Password.",
@@ -1512,6 +1514,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       if (approvalObj?.approval_token) setApproval({ token: approvalObj.approval_token, summary: approvalObj.summary || "Confirm this change.", reason: "", optional: approvalObj.reason_optional === true });
       // The server charges the proprietor's own answers and returns the new
       // balance, so a developer test never moves it.
+      if (value.budget) {
+        setConfig((current) => current ? { ...current, budget: value.budget as AccountBudget } : current);
+      }
       const charged = value.usage as { percent?: unknown } | undefined;
       if (!config?.is_owner && typeof charged?.percent === "number") {
         setSettings((current) => ({ ...current, usagePercent: Math.max(0, Math.min(100, charged.percent as number)) }));
@@ -2047,8 +2052,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {showModels && <button type="button" className="assistantGhost" onClick={() => openTab("models")}>Models</button>}
       </div>
       <div className="assistantCard">
-        <h2>Usage balance</h2>
-        <p>{config.is_owner ? "The balance counts down as the account answers. Test turns and your own turns are free." : "This is what is left for your assistant. Only your own chats use it."}</p>
+        <h2>Term token budget</h2>
+        <p>{config.is_owner ? "Your own account is exempt from the cap; test turns are not charged. Every other account stops or switches to the cheap model at 100%, by policy below." : "This is your term allowance. Only your own chats use it."}</p>
+        <BudgetBar budget={config.budget} purseIsPlaceholder={config.budget_summary?.purse_is_placeholder} />
         <div className="assistantGauge">
           <div className="assistantRing" style={{ ["--usage" as string]: `${settings.usagePercent}%` }}><span>{Math.round(settings.usagePercent)}%</span></div>
           <strong>{settings.usagePercent <= 0 ? "Empty" : "Remaining"}</strong>
@@ -2058,8 +2064,9 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         {settings.usagePercent <= 0 && <p className="assistantLow">The allowance is empty. Ask the developer to top it up.</p>}
         <p className="assistantBuild">Build {build}</p>
       </div>
+      <div className="assistantCard"><BudgetPanel /></div>
       {config.is_owner && <div className="assistantCard">
-        <h2>Set the balance</h2>
+        <h2>Legacy balance (no longer used for charging)</h2>
         <p>Shared with this account. Developer chats are free; only the proprietor's answers use it.</p>
         <div className="assistantPair">
           <label><span>Balance (%)</span><input type="number" min="0" max="100" step="1" value={settings.usagePercent} onChange={(event) => changeUsage("usagePercent", event.target.value)} /></label>

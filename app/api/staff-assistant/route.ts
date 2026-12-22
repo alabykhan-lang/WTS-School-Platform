@@ -3,11 +3,17 @@ import { NextRequest } from "next/server";
 import { callPrivilegedRpc, IdentityApiError, isSameOrigin, noStoreHeaders, resultErrorResponse } from "../identity/_lib";
 import { workspaceSessionFromRequest } from "../workspace-session/_lib";
 import {
-  cardDocument, cardLabel, classKeyOf, DEEPSEEK_KEY, DEFAULT_MODEL,
-  GATEWAY_KEY, pendingSummary, PROVIDER_URL, readSchoolModel, recordModelUse,
-  runTool as engineRunTool, schoolModelSettings, slim, verifyWrite,
-  type CurrentSession,
+  budgetGate, budgetViewFor, cardDocument, cardLabel, cheapSettings, classKeyOf,
+  DEEPSEEK_KEY, DEFAULT_MODEL, GATEWAY_KEY, mutateBudget, pendingSummary,
+  PROVIDER_URL, readSchoolModel, recordModelUse, runTool as engineRunTool,
+  schoolModelSettings, slim, verifyWrite, BUDGET_EXHAUSTED_MESSAGE,
+  type BudgetPerson, type CurrentSession,
 } from "../assistant/engine";
+import {
+  addPurchase, auditBudget, budgetSummary, cleanBudgetConfig, cleanPricingRow,
+  currentTerm, reallocate, runSettlement, settlementPreview, syncRoster,
+  topUpFromReserve, weekKeyOf, type BudgetKind, type BudgetSummary, type PricingRow,
+} from "../assistant/budget";
 import { askWithFailover, type ModelSettings } from "../assistant/model-config";
 import {
   ATTACHMENT_SYSTEM_NOTE, chatContentParts, prepareAttachments, responsesContentParts,
@@ -86,7 +92,12 @@ export async function GET(request: NextRequest) {
       if (!policyCheck.ok) return json({ ok: false, code: policyCheck.code }, policyCheck.status);
       return await cardDocument(currentFor(session as Session, context), request);
     }
-    return json(publicContext(context));
+    const budget = await budgetViewFor(budgetPersonFor(context)).catch(() => null);
+    return json({
+      ...publicContext(context),
+      budget: budget?.account || null,
+      purse_is_placeholder: budget?.summary.purse_is_placeholder ?? null,
+    });
   } catch (caught) {
     return resultErrorResponse(caught);
   }
@@ -139,6 +150,199 @@ async function audit(session: Session, action: string, tool: string, detail: Rec
   const result = await rpc<Record<string, unknown>>("staff_assistant_audit", session, { p_action: action, p_tool: tool, p_detail: detail }, 8000);
   if (result?.ok !== true) throw new IdentityApiError(String(result?.code || "STAFF_ASSISTANT_AUDIT_FAILED"), 503);
 }
+
+/* ---------- term token budget ---------- */
+
+function budgetPersonFor(context: StaffContext): BudgetPerson {
+  const classification = String(context.person?.classification || "").toLowerCase();
+  const roles = (context.roles || []).map((role) => String(role).toLowerCase());
+  return {
+    person_id: String(context.person?.person_id || ""),
+    name: context.person?.full_name || "Staff member",
+    staff_number: context.person?.staff_number || "",
+    designation: context.person?.designation || "",
+    kind: context.is_management === true ? "management" : isBursar(context) ? "bursar" : "teacher",
+    exempt: classification === "system_owner" || roles.includes("developer"),
+  };
+}
+
+/** Sync the full account list into the budget roster (management only). */
+async function syncBudgetRoster(session: Session) {
+  const config = await rpc<Record<string, unknown>>("staff_assistant_config_read", session).catch(() => null);
+  const accounts = Array.isArray(config?.accounts) ? config.accounts as Record<string, unknown>[] : [];
+  return accounts.map((account) => ({
+    person_id: String(account.person_id || ""),
+    name: String(account.full_name || "Staff member"),
+    staff_number: String(account.staff_number || ""),
+    designation: String(account.designation || ""),
+  })).filter((account) => account.person_id);
+}
+
+async function budgetAction(
+  session: Session, context: StaffContext, body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const action = String(body.action || "");
+  const person = budgetPersonFor(context);
+  if (action === "budget_read") {
+    const view = await budgetViewFor(person);
+    return {
+      status: 200,
+      payload: {
+        ok: true, budget: view.account, storage: view.storage,
+        purse_is_placeholder: view.summary.purse_is_placeholder,
+        term_label: view.summary.term_label, academic_session: view.summary.academic_session,
+      },
+    };
+  }
+  if (context.is_management !== true) {
+    return { status: 403, payload: { ok: false, code: "MANAGEMENT_ACCESS_REQUIRED" } };
+  }
+  const roster = await syncBudgetRoster(session);
+  const by = person.name;
+
+  if (action === "budget_summary" || action === "budget_preview") {
+    const previewAmount = Number(body.amount_ngn || 0);
+    const { value, storage } = await mutateBudget((state, reference) => {
+      const before = JSON.stringify(currentTerm(state).roster);
+      syncRoster(state, roster, true);
+      const dirty = JSON.stringify(currentTerm(state).roster) !== before;
+      let summary = budgetSummary(state, reference);
+      if (action === "budget_preview" && previewAmount > 0) {
+        const purchased = summary.purse_is_placeholder ? 0 : summary.purse_ngn;
+        summary = budgetSummary(state, reference, purchased + previewAmount);
+      }
+      return {
+        value: {
+          summary, config: state.config, pricing: state.pricing,
+          audit: state.audit.slice(-50).reverse(),
+          settlements: currentTerm(state).settlements,
+        },
+        dirty,
+      };
+    });
+    return { status: 200, payload: { ok: true, ...value, storage } };
+  }
+
+  const reason = String(body.reason || "").trim().slice(0, 300);
+  const amount = Number(body.amount_ngn || 0);
+
+  if (action === "budget_purchase") {
+    if (!(amount > 0) || amount > 100000000) return { status: 400, payload: { ok: false, code: "BUDGET_AMOUNT_INVALID" } };
+    const { value, storage, saved } = await mutateBudget((state, reference) => {
+      syncRoster(state, roster, true);
+      const purchase = addPurchase(state, {
+        amount_ngn: amount, date: String(body.date || ""),
+        note: String(body.note || "").slice(0, 200), by,
+      });
+      auditBudget(state, by, "purchase", { amount_ngn: purchase.amount_ngn, date: purchase.date, note: purchase.note });
+      return { value: { purchase, summary: budgetSummary(state, reference) }, dirty: true };
+    });
+    await audit(session, "budget_purchase", "budget", { amount_ngn: amount }).catch(() => null);
+    return { status: saved ? 200 : 503, payload: { ok: saved, ...value, storage, ...(saved ? {} : { code: "ASSISTANT_BUDGET_STORAGE_UNAVAILABLE" }) } };
+  }
+
+  if (action === "budget_config_save") {
+    const supplied = objectArg(body.config);
+    const pricingRows = Array.isArray(body.pricing) ? body.pricing : null;
+    const { value, storage, saved } = await mutateBudget((state, reference) => {
+      syncRoster(state, roster, true);
+      const before = { ...state.config };
+      state.config = cleanBudgetConfig({ ...state.config, ...supplied });
+      if (pricingRows) {
+        const cleaned = pricingRows.map(cleanPricingRow).filter(Boolean) as PricingRow[];
+        if (cleaned.length) state.pricing = cleaned.slice(0, 200);
+      }
+      auditBudget(state, by, "config_save", {
+        term: `${state.config.academic_session}:${state.config.term_label}`,
+        fx_ngn_per_usd: state.config.fx_ngn_per_usd,
+        reserve_percent: state.config.reserve_percent,
+        cap_policy: state.config.cap_policy,
+        pricing_rows: state.pricing.length,
+        before_term: `${before.academic_session}:${before.term_label}`,
+      });
+      return {
+        value: { summary: budgetSummary(state, reference), config: state.config, pricing: state.pricing },
+        dirty: true,
+      };
+    });
+    await audit(session, "budget_config_save", "budget", {}).catch(() => null);
+    return { status: saved ? 200 : 503, payload: { ok: saved, ...value, storage, ...(saved ? {} : { code: "ASSISTANT_BUDGET_STORAGE_UNAVAILABLE" }) } };
+  }
+
+  if (action === "budget_topup" || action === "budget_reallocate") {
+    if (!reason) return { status: 400, payload: { ok: false, code: "BUDGET_REASON_REQUIRED", message: "Give a reason for this change." } };
+    const personId = String(body.person_id || "");
+    const fromId = String(body.from_person_id || "");
+    const { value, storage, saved } = await mutateBudget((state, reference) => {
+      syncRoster(state, roster, true);
+      const result = action === "budget_topup"
+        ? topUpFromReserve(state, reference, personId, amount)
+        : reallocate(state, reference, fromId, personId, amount);
+      if (result.ok) {
+        auditBudget(state, by, action === "budget_topup" ? "topup_from_reserve" : "reallocate", {
+          person_id: personId, ...(action === "budget_reallocate" ? { from_person_id: fromId } : {}),
+          amount_ngn: amount, reason,
+        });
+      }
+      return { value: { result, summary: budgetSummary(state, reference) }, dirty: result.ok };
+    });
+    if (!value.result.ok) return { status: 400, payload: { ok: false, code: value.result.code } };
+    await audit(session, action, "budget", { person_id: personId, amount_ngn: amount, reason }).catch(() => null);
+    return { status: saved ? 200 : 503, payload: { ok: saved, summary: value.summary, storage, ...(saved ? {} : { code: "ASSISTANT_BUDGET_STORAGE_UNAVAILABLE" }) } };
+  }
+
+  if (action === "budget_account_kind") {
+    const personId = String(body.person_id || "");
+    const kind = String(body.kind || "");
+    if (!personId || !["teacher", "bursar", "management"].includes(kind)) {
+      return { status: 400, payload: { ok: false, code: "BUDGET_KIND_INVALID" } };
+    }
+    const { value, storage, saved } = await mutateBudget<{ ok: boolean; summary: BudgetSummary }>((state, reference) => {
+      syncRoster(state, roster, true);
+      const entry = currentTerm(state).roster[personId];
+      if (!entry) return { value: { ok: false, summary: budgetSummary(state, reference) }, dirty: false };
+      entry.kind = kind as BudgetKind;
+      entry.source = "manual";
+      entry.weight_override = body.weight_override === null || body.weight_override === undefined || body.weight_override === ""
+        ? null : Math.max(0.1, Math.min(20, Number(body.weight_override) || 1));
+      auditBudget(state, by, "account_kind", { person_id: personId, kind, weight_override: entry.weight_override });
+      return { value: { ok: true, summary: budgetSummary(state, reference) }, dirty: true };
+    });
+    if (!value.ok) return { status: 404, payload: { ok: false, code: "BUDGET_ACCOUNT_NOT_FOUND" } };
+    return { status: saved ? 200 : 503, payload: { ok: saved, summary: value.summary, storage } };
+  }
+
+  if (action === "budget_settlement_preview" || action === "budget_settlement_run") {
+    const weekKey = String(body.week_key || "") || weekKeyOf(new Date());
+    if (!/^\d{4}-W\d{2}$/.test(weekKey)) return { status: 400, payload: { ok: false, code: "BUDGET_WEEK_INVALID" } };
+    const run = action === "budget_settlement_run";
+    const { value, storage, saved } = await mutateBudget((state, reference) => {
+      syncRoster(state, roster, true);
+      const settlement = run
+        ? runSettlement(state, reference, weekKey, by)
+        : { ...settlementPreview(state, reference, weekKey), applied: false };
+      if (run && settlement.applied) {
+        auditBudget(state, by, "weekly_settlement", {
+          week_key: weekKey, reclaimed_ngn: settlement.total_reclaim_ngn,
+          accounts: settlement.rows.length,
+        });
+      }
+      return {
+        value: { settlement, summary: budgetSummary(state, reference) },
+        dirty: run && settlement.applied,
+      };
+    });
+    if (run && value.settlement.applied) {
+      await audit(session, "budget_weekly_settlement", "budget", {
+        week_key: weekKey, reclaimed_ngn: value.settlement.total_reclaim_ngn,
+      }).catch(() => null);
+    }
+    return { status: saved ? 200 : 503, payload: { ok: saved, ...value, storage } };
+  }
+
+  return { status: 400, payload: { ok: false, code: "STAFF_ASSISTANT_ACTION_INVALID" } };
+}
+
 
 /* ---------- tool execution (existing scoped RPCs only) ---------- */
 
@@ -758,7 +962,7 @@ type ChatMessage = {
 
 async function askModel(messages: ChatMessage[], context: StaffContext, session?: Session) {
   const school = schoolModelSettings(await readSchoolModel(true), "staff");
-  const settings: ModelSettings = school || {
+  let settings: ModelSettings = school || {
     key: DEEPSEEK_KEY || GATEWAY_KEY,
     url: PROVIDER_URL,
     model: DEFAULT_MODEL,
@@ -766,6 +970,16 @@ async function askModel(messages: ChatMessage[], context: StaffContext, session?
     effort: undefined,
   };
   if (!settings.key) throw new IdentityApiError("ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED", 503);
+  // Term budget gate before every provider round: at 100% either stop
+  // plainly or switch to the cheapest configured slot, per policy.
+  const budgetPerson = budgetPersonFor(context);
+  const gate = await budgetGate(budgetPerson).catch(() => null);
+  if (gate?.action === "stop") throw new IdentityApiError("ASSISTANT_BUDGET_EXHAUSTED", 429);
+  if (gate?.action === "cheap") {
+    const cheap = cheapSettings(settings, gate.state);
+    if (!cheap) throw new IdentityApiError("ASSISTANT_BUDGET_EXHAUSTED", 429);
+    settings = cheap;
+  }
   const tools = toolDefinitionsFor(context);
   // Same provider client as the proprietor assistant: Responses endpoints
   // stream (stream:true, SSE parsed back into text + tool calls), and a
@@ -813,7 +1027,9 @@ async function askModel(messages: ChatMessage[], context: StaffContext, session?
       ...(slot.effort ? { reasoning_effort: slot.effort } : {}),
     };
   }, 60000);
-  if (session) void recordModelUse(session, "staff", result.attempts);
+  const charged = session
+    ? await recordModelUse(session, "staff", result.attempts, budgetPerson)
+    : { account: null, cost_ngn: 0 };
   if ("failure" in result) {
     throw new IdentityApiError(result.failure.code, result.failure.status >= 400 ? result.failure.status : 502);
   }
@@ -829,6 +1045,7 @@ async function askModel(messages: ChatMessage[], context: StaffContext, session?
     })),
     usage: turn.usage,
     model: result.settings.model,
+    budget: charged.account,
   };
 }
 
@@ -1270,6 +1487,11 @@ export async function POST(request: NextRequest) {
     const management = context.is_management === true;
     const policy = resolvePolicy(context);
 
+    if (typeof body.action === "string" && body.action.startsWith("budget_")) {
+      const outcome = await budgetAction(current, context, body);
+      return json(outcome.payload, outcome.status);
+    }
+
     /* Management configuration is always proposed first and saved only by the card. */
     if (body.action === "config_read" || body.action === "config_save") {
       if (!management) return json({ ok: false, code: "MANAGEMENT_ACCESS_REQUIRED" }, 403);
@@ -1352,6 +1574,18 @@ export async function POST(request: NextRequest) {
       latest.attachmentText = typeof latest.content === "string" ? latest.content : "";
     }
 
+    // Term budget first, so an exhausted allowance does not burn the
+    // daily cap. The gate runs again inside askModel before each round.
+    const budgetCheck = await budgetGate(budgetPersonFor(context)).catch(() => null);
+    if (budgetCheck?.action === "stop") {
+      await audit(current, "turn_denied", "", { code: "ASSISTANT_BUDGET_EXHAUSTED" }).catch(() => null);
+      return json({
+        ok: false, code: "ASSISTANT_BUDGET_EXHAUSTED", message: BUDGET_EXHAUSTED_MESSAGE,
+        budget: budgetCheck.account,
+        usage: { used_today: Number(context.usage?.used_today || 0), daily_cap: policy.daily_cap },
+      }, 429);
+    }
+
     // Per-account daily metering, enforced in the database. Management is
     // recorded but not capped; the Proprietor's full assistant is separate.
     const meter = await rpc<Record<string, unknown>>("staff_assistant_meter", current, {
@@ -1370,6 +1604,7 @@ export async function POST(request: NextRequest) {
       content: prepared.length ? `${systemPrompt(context)}\n\n${ATTACHMENT_SYSTEM_NOTE}` : systemPrompt(context),
     }, ...history];
     const steps: string[] = [];
+    let lastBudget: unknown = budgetCheck?.account || null;
     let approval: Record<string, unknown> | undefined;
     let document: Record<string, unknown> | undefined;
     const attachmentAudit = prepared.length
@@ -1394,8 +1629,10 @@ export async function POST(request: NextRequest) {
           text: "I could not view that image with the current model, so I have not used it and nothing was changed. Please describe what it shows, or attach a smaller JPG/PNG photo or a text file (PDF, DOCX, TXT) and ask again.",
           steps,
           usage: { used_today: Number(meter.used_today || 0), daily_cap: policy.daily_cap },
+          budget: lastBudget,
         });
       }
+      if (message.budget) lastBudget = message.budget;
       const calls = Array.isArray(message.tool_calls) ? (message.tool_calls as Record<string, unknown>[]) : [];
       if (!calls.length) {
         const text = typeof message.content === "string" && message.content.trim()
@@ -1403,7 +1640,8 @@ export async function POST(request: NextRequest) {
           : "I could not produce a response. Please try again.";
         await audit(current, "turn", "", { steps, ...attachmentAudit });
         return json({
-          ok: true, text, steps, approval, document,
+          ok: true, text, steps, approval, document, budget: lastBudget,
+          budget_warning: Boolean((lastBudget as { warning_80?: boolean } | null)?.warning_80),
           usage: { used_today: Number(meter.used_today || 0), daily_cap: policy.daily_cap },
         });
       }
@@ -1425,7 +1663,7 @@ export async function POST(request: NextRequest) {
         return json({
           ok: true,
           text: `Please confirm: ${String(approval.summary || approval.label || "this change")} Nothing is saved until you confirm.`,
-          steps, approval, document,
+          steps, approval, document, budget: lastBudget,
           usage: { used_today: Number(meter.used_today || 0), daily_cap: policy.daily_cap },
         });
       }

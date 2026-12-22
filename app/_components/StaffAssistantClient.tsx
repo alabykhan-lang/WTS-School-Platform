@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ModelConfigPanel } from "./ModelConfigPanel";
+import { BudgetBar, BudgetPanel, type AccountBudget } from "./BudgetPanel";
 import { useVisualViewport } from "./useVisualViewport";
 import { Paperclip, X, FileText } from "lucide-react";
 
@@ -16,6 +17,8 @@ type Context = {
   roles?: string[];
   policy?: Policy;
   usage?: { used_today: number; daily_cap: number };
+  budget?: AccountBudget | null;
+  purse_is_placeholder?: boolean | null;
   allocations?: {
     classes?: Array<{ class_key: string; responsibility?: string }>;
     subjects?: Array<{ class_key: string; subject_name?: string }>;
@@ -101,6 +104,7 @@ function friendly(code?: string) {
     STAFF_ASSISTANT_DISABLED: "Management has switched the staff assistant off for your account.",
     STAFF_ASSISTANT_READS_DISABLED: "Management has switched assistant reads off for your account.",
     STAFF_ASSISTANT_DAILY_CAP: "You have reached today's assistant limit. It resets tomorrow.",
+    ASSISTANT_BUDGET_EXHAUSTED: "You have used your assistant allowance for this term. Ask management to top it up from the reserve or add a new purchase.",
     ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school assistant model is not configured yet. Please tell management.",
     ATTACHMENT_TOO_MANY: "Attach no more than 4 files per message.",
     ATTACHMENT_TOO_LARGE: "That attachment is too large. Each file must be 4 MB or less, 8 MB in total.",
@@ -325,8 +329,12 @@ export function StaffAssistantClient({
       } else payload = (await post({ messages: history })).payload;
     } catch { payload = { ok: false }; }
     setBusy(false);
-    if (payload.usage && context) {
-      setContext({ ...context, usage: payload.usage as Context["usage"] });
+    if (context && (payload.usage || payload.budget)) {
+      setContext({
+        ...context,
+        ...(payload.usage ? { usage: payload.usage as Context["usage"] } : {}),
+        ...(payload.budget ? { budget: payload.budget as AccountBudget } : {}),
+      });
     }
     setMessages([...next, {
       role: "assistant",
@@ -513,8 +521,10 @@ export function StaffAssistantClient({
           <summary aria-label="Assistant information and settings"><span aria-hidden="true">ⓘ</span> About & settings</summary>
           <p>Your assistant can help with your own duties, exam slots, Teaching Compass, notices and other school work available to your account.</p>
           <p>{policy?.writes_enabled ? "Any change needs your confirmation first." : "Changes are off for your account. Your assistant can still help with questions."} {context.usage ? `Today: ${context.usage.used_today} of ${context.usage.daily_cap}.` : ""}</p>
+          <BudgetBar budget={context.budget} purseIsPlaceholder={context.purse_is_placeholder} />
           {context.is_management && <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>{showConfig ? "Hide management settings" : "Management settings"}</button>}
           {showConfig && config && <section className="sa-card sa-config" aria-label="Assistant management settings">
+            <BudgetPanel />
             <ModelConfigPanel />
             <h2>Default for all staff</h2>
             <p>New accounts inherit this default. Proposed changes still need confirmation.</p>
@@ -542,6 +552,7 @@ export function StaffAssistantClient({
           {subjects.slice(0, 8).map((s) => <span key={`s-${s.class_key}-${s.subject_name}`} className="sa-chip">{s.subject_name} · {s.class_key}</span>)}
           {context.finance?.site && <span className="sa-chip">{context.finance.site} bursar</span>}
           {context.usage && <span className="sa-chip">{context.usage.used_today}/{context.usage.daily_cap} today</span>}
+          {context.budget && <span className="sa-chip">{context.budget.token_allowance.toLocaleString("en-NG")} tokens this term · {context.budget.percent_used}% used</span>}
         </div>
         <p className="sa-scope">
           This assistant only sees your own account: {(context.tools || []).map((t) => TOOL_LABELS[t] || t).join(" · ") || "nothing right now"}.
@@ -557,6 +568,7 @@ export function StaffAssistantClient({
 
       {showConfig && config && (
         <section className="sa-card sa-config" aria-label="Assistant configuration">
+          <BudgetPanel />
           <ModelConfigPanel />
           <h2>Management default</h2>
           <p>Every account, including new accounts, inherits this unless a role or account override below says otherwise. Defaults: reads on, writes off.</p>

@@ -43,6 +43,14 @@ export type SchoolModelConfig = {
   proprietor: ModelScopeConfig | null;
   updated_at?: string;
   updated_by?: string;
+  /**
+   * Term token-budget state (see budget.ts). Server-only: it is stripped
+   * from every browser view by publicModelConfig and never carries keys.
+   * It rides in this saved config so the budget works through the
+   * existing storage (dedicated RPC or encrypted legacy row) before the
+   * budget migration is applied.
+   */
+  budget?: unknown;
 };
 
 export type ProviderPreset = {
@@ -274,6 +282,7 @@ export function parseSchoolModelConfig(raw: Record<string, unknown> | null): Sch
       proprietor: proprietor?.primary ? proprietor : null,
       updated_at: typeof raw.updated_at === "string" ? raw.updated_at : undefined,
       updated_by: typeof raw.updated_by === "string" ? raw.updated_by : undefined,
+      ...(raw.budget && typeof raw.budget === "object" ? { budget: raw.budget } : {}),
     };
   }
   const primary = cleanSlot(raw);
@@ -386,7 +395,8 @@ export function mergeModelConfig(
       : mergeScope(body.proprietor, existing?.proprietor || { primary: null, fallback: null });
     if (proprietor && !proprietor.primary) proprietor = null;
   }
-  return { staff, proprietor };
+  // A model-panel save must never wipe the term budget state.
+  return { staff, proprietor, ...(existing?.budget ? { budget: existing.budget } : {}) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -582,6 +592,41 @@ export function usageTokens(usage: unknown): { input: number; output: number; to
   return { input, output, total };
 }
 
+export type DetailedUsageTokens = {
+  input: number; cache_hit: number; cache_miss: number;
+  output: number; total: number; estimated: boolean;
+};
+
+/**
+ * Actual tokens from a provider response, including prompt-cache hits
+ * where the provider reports them (OpenAI-style cached_tokens details,
+ * DeepSeek prompt_cache_hit/miss_tokens, Anthropic cache reads).
+ * Cache hits are a subset of input tokens.
+ */
+export function detailedUsageTokens(usage: unknown): DetailedUsageTokens {
+  const row = usage && typeof usage === "object" ? usage as Record<string, unknown> : {};
+  const details = (row.input_tokens_details || row.prompt_tokens_details || {}) as Record<string, unknown>;
+  const base = usageTokens(usage);
+  let cacheHit = Number(
+    details.cached_tokens ?? row.prompt_cache_hit_tokens
+    ?? row.cache_read_input_tokens ?? row.cached_tokens ?? 0,
+  ) || 0;
+  const explicitMiss = Number(row.prompt_cache_miss_tokens ?? NaN);
+  let input = base.input;
+  if (Number.isFinite(explicitMiss) && explicitMiss >= 0 && cacheHit > 0 && input <= cacheHit) {
+    input = explicitMiss + cacheHit;
+  }
+  cacheHit = Math.max(0, Math.min(cacheHit, input));
+  return {
+    input,
+    cache_hit: cacheHit,
+    cache_miss: Math.max(0, input - cacheHit),
+    output: base.output,
+    total: base.total || input + base.output,
+    estimated: row.estimated === true,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Provider call with failover                                         */
 /* ------------------------------------------------------------------ */
@@ -713,9 +758,15 @@ export async function askWithFailover(
     const result = await askModelSlot(slot, makeBody, slotBudget, fetchFn);
     const ms = Date.now() - started;
     if ("turn" in result) {
+      // A provider that returns no usage must not meter as silently free:
+      // estimate output tokens from the reply length and flag it.
+      const usage = result.turn.usage || {
+        output_tokens: Math.max(1, Math.ceil((result.turn.text || "").length / 4)),
+        estimated: true,
+      };
       attempts.push({
         settings: slot, ok: true, status: 200, code: "OK", ms,
-        fallback: index > 0, usage: result.turn.usage,
+        fallback: index > 0, usage,
       });
       return { turn: result.turn, settings: slot, attempts };
     }

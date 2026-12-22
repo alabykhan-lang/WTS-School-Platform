@@ -6,11 +6,18 @@ import { portalOrigins } from "../../../data/portal-config";
 import { autoRemark, cardErrorPage, cardPage, CARD_SECTION_LABELS, CARD_SECTIONS, gradeOf, totalOf, dateText } from "./card";
 import type { CardData } from "./card";
 import {
-  askWithFailover, isFailoverFailure, mergeModelConfig, normaliseProviderUrl,
+  askWithFailover, detailedUsageTokens, isFailoverFailure, mergeModelConfig, normaliseProviderUrl,
   parseSchoolModelConfig, presetById, providerFailure, presetForUrl, PROVIDER_PRESETS,
   publicModelConfig, readChatTurn, readResponsesPayload, resolveModelChain, styleOfUrl, usageTokens,
   type ModelScope, type ModelSettings, type ProviderAttempt, type SchoolModelConfig,
 } from "./model-config";
+import {
+  accountBudget, auditBudget, blendedNgnPerMillion, budgetSummary, capDecision,
+  chargeBudget, cleanBudgetState, costForUsage, currentTerm, findRosterEntry,
+  pricingFor, syncRoster, BUDGET_EXHAUSTED_MESSAGE,
+  type AccountBudget, type BudgetKind, type BudgetState, type BudgetSummary,
+} from "./budget";
+export type { AccountBudget, BudgetKind, BudgetState, BudgetSummary } from "./budget";
 export { PROVIDER_PRESETS } from "./model-config";
 export type { ModelSettings } from "./model-config";
 import { cardPdf } from "./card-pdf";
@@ -28,7 +35,15 @@ export const DEFAULT_MODEL = process.env.WTS_ASSISTANT_DEFAULT_MODEL?.trim() || 
 
 export type ModelOption = { id: string; label: string; description: string };
 export type AppSession = { session_id: string; session_secret: string; attendance_client_code?: string; attendance_client_secret?: string };
-export type CurrentSession = { id: string; secret: string; context: Record<string, unknown>; deadline?: number; progress?: (text: string) => void };
+export type BudgetPerson = {
+  person_id: string; name: string; staff_number?: string;
+  designation?: string; kind: BudgetKind; exempt?: boolean;
+};
+export type CurrentSession = {
+  id: string; secret: string; context: Record<string, unknown>;
+  deadline?: number; progress?: (text: string) => void;
+  budgetPerson?: BudgetPerson; budgetTest?: boolean;
+};
 
 /** How long a bridge call may wait, never past the turn's own deadline. */
 export function bridgeTimeout(current: CurrentSession, cap = 60000) {
@@ -828,12 +843,44 @@ export async function recordModelUse(
   current: { id: string; secret: string },
   scope: ModelScope,
   attempts: ProviderAttempt[],
-) {
-  for (const attempt of attempts) {
-    const tokens = usageTokens(attempt.usage);
+  person?: BudgetPerson,
+  charge = true,
+): Promise<{ account: AccountBudget | null; cost_ngn: number }> {
+  const pricedAttempts = attempts.map((attempt) => {
+    const tokens = detailedUsageTokens(attempt.usage);
+    const provider = attempt.settings.provider || presetForUrl(attempt.settings.url)?.id || "custom";
+    return { attempt, tokens, provider };
+  });
+  let account: AccountBudget | null = null;
+  let totalCost = 0;
+  if (person && charge && attempts.length) {
+    // Charge actual tokens at each attempt's own pricing row — primary
+    // and fallback, whichever model answered — against this account's
+    // term allowance. Test turns pass charge=false and never move it.
+    const charged = await mutateBudget((state, reference) => {
+      const result = chargeBudget(state, person, pricedAttempts.map((item) => ({
+        provider: item.provider,
+        model: item.attempt.settings.model,
+        tokens: {
+          input: item.tokens.input, cache_hit: item.tokens.cache_hit,
+          output: item.tokens.output, total: item.tokens.total,
+          estimated: item.tokens.estimated,
+        },
+      })));
+      return {
+        value: { account: accountBudget(state, person, reference), cost_ngn: result.cost_ngn },
+        dirty: true,
+      };
+    }).catch(() => null);
+    if (charged) {
+      account = charged.value.account;
+      totalCost = charged.value.cost_ngn;
+    }
+  }
+  for (const { attempt, tokens, provider } of pricedAttempts) {
     const detail = {
       scope,
-      provider: attempt.settings.provider || presetForUrl(attempt.settings.url)?.id || "custom",
+      provider,
       model: attempt.settings.model,
       host: hostOfUrl(attempt.settings.url),
       ok: attempt.ok,
@@ -842,8 +889,11 @@ export async function recordModelUse(
       ms: attempt.ms,
       fallback: attempt.fallback,
       input_tokens: tokens.input,
+      cache_hit_tokens: tokens.cache_hit,
       output_tokens: tokens.output,
       total_tokens: tokens.total,
+      estimated_tokens: tokens.estimated,
+      ...(person ? { person_id: person.person_id, budget_percent_used: account?.percent_used ?? null } : {}),
     };
     await recordModelAudit(current, "model_call", detail).catch(() => null);
     await callPrivilegedRpc("school_assistant_model_usage_record", {
@@ -860,6 +910,7 @@ export async function recordModelUse(
       p_output_tokens: tokens.output,
     }, 8000).catch(() => null);
   }
+  return { account, cost_ngn: totalCost };
 }
 
 /** Panel usage summary; null until the usage-table migration is applied. */
@@ -875,6 +926,216 @@ export async function modelUsageSummary(): Promise<Record<string, unknown> | nul
     return null;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Term token budget: persistence, gate and charging                    */
+/*                                                                     */
+/* Storage prefers the budget RPCs (migration                          */
+/* 20261222130000_assistant_budget.sql: state row with revision CAS,    */
+/* so concurrent charges retry instead of losing increments). Until    */
+/* that migration is applied the state rides inside the saved model    */
+/* config — the same dedicated-RPC-or-encrypted-legacy-row storage the */
+/* model config already uses — serialised per server instance. The     */
+/* cross-instance race in that fallback is the honest limit until the  */
+/* migration lands; the first RPC read seeds itself from the blob.     */
+/* ------------------------------------------------------------------ */
+
+export type BudgetStorage = "budget_rpc" | "model_config_blob";
+
+let budgetRpcProbe: { at: number; available: boolean } | null = null;
+let budgetQueue: Promise<unknown> = Promise.resolve();
+
+function withBudgetLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = budgetQueue.then(fn, fn);
+  budgetQueue = run.then(() => null, () => null);
+  return run;
+}
+
+export function budgetReference(
+  state: BudgetState, config: SchoolModelConfig | null,
+): { provider: string; model: string } {
+  if (state.config.reference_model) {
+    return { provider: state.config.reference_provider || "custom", model: state.config.reference_model };
+  }
+  const primary = config?.staff.primary;
+  if (primary?.model) return { provider: primary.provider || "custom", model: primary.model };
+  return { provider: "deepseek", model: "deepseek-v4.1-flash" };
+}
+
+async function readBudgetRpc(): Promise<{ state: BudgetState | null } | null> {
+  if (budgetRpcProbe && Date.now() - budgetRpcProbe.at < 5 * 60 * 1000 && !budgetRpcProbe.available) {
+    return null;
+  }
+  try {
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>(
+      "school_assistant_budget_state_read", { p_secret: TICK_SECRET }, 8000,
+    );
+    budgetRpcProbe = { at: Date.now(), available: true };
+    if (value?.ok === true) {
+      return { state: value.state ? cleanBudgetState(value.state) : null };
+    }
+    return { state: null };
+  } catch {
+    budgetRpcProbe = { at: Date.now(), available: false };
+    return null;
+  }
+}
+
+export async function readBudgetState(): Promise<{
+  state: BudgetState; config: SchoolModelConfig | null;
+  reference: { provider: string; model: string }; storage: BudgetStorage;
+}> {
+  const config = await readSchoolModelConfig();
+  const rpc = await readBudgetRpc();
+  if (rpc?.state) {
+    return { state: rpc.state, config, reference: budgetReference(rpc.state, config), storage: "budget_rpc" };
+  }
+  const state = cleanBudgetState(config?.budget);
+  return {
+    state, config, reference: budgetReference(state, config),
+    storage: rpc ? "budget_rpc" : "model_config_blob",
+  };
+}
+
+async function saveBudgetState(
+  state: BudgetState, config: SchoolModelConfig | null, expectedRevision: number,
+): Promise<{ ok: boolean; storage: BudgetStorage; conflict?: boolean; code?: string }> {
+  state.revision = expectedRevision + 1;
+  if (!budgetRpcProbe || budgetRpcProbe.available) {
+    try {
+      const saved = await callPrivilegedRpc<Record<string, unknown>>(
+        "school_assistant_budget_state_save",
+        { p_secret: TICK_SECRET, p_state: state, p_expected_revision: expectedRevision },
+        8000,
+      );
+      budgetRpcProbe = { at: Date.now(), available: true };
+      if (saved?.ok === true) return { ok: true, storage: "budget_rpc" };
+      if (saved?.code === "BUDGET_STATE_CONFLICT") {
+        return { ok: false, storage: "budget_rpc", conflict: true, code: "BUDGET_STATE_CONFLICT" };
+      }
+    } catch {
+      budgetRpcProbe = { at: Date.now(), available: false };
+    }
+  }
+  if (!config?.staff.primary) {
+    return { ok: false, storage: "model_config_blob", code: "ASSISTANT_BUDGET_STORAGE_UNAVAILABLE" };
+  }
+  const saved = await persistSchoolModelConfig(
+    { ...config, budget: state }, config.updated_by || "budget",
+  );
+  return saved.ok
+    ? { ok: true, storage: "model_config_blob" }
+    : { ok: false, storage: "model_config_blob", code: "ASSISTANT_BUDGET_STORAGE_UNAVAILABLE" };
+}
+
+/**
+ * Read-modify-write the budget state under a per-instance lock, retrying
+ * on revision conflict when the RPC storage is live. The mutator returns
+ * a value and whether anything changed; read-only views do not write.
+ */
+export async function mutateBudget<T>(
+  mutator: (state: BudgetState, reference: { provider: string; model: string }) => { value: T; dirty: boolean },
+): Promise<{ value: T; state: BudgetState; reference: { provider: string; model: string }; storage: BudgetStorage; saved: boolean }> {
+  return withBudgetLock(async () => {
+    let last: Awaited<ReturnType<typeof readBudgetState>> | null = null;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const read = await readBudgetState();
+      last = read;
+      const expected = read.state.revision;
+      const { value, dirty } = mutator(read.state, read.reference);
+      if (!dirty) {
+        return { value, state: read.state, reference: read.reference, storage: read.storage, saved: true };
+      }
+      const saved = await saveBudgetState(read.state, read.config, expected);
+      if (saved.ok) {
+        return { value, state: read.state, reference: read.reference, storage: saved.storage, saved: true };
+      }
+      if (!saved.conflict) {
+        return { value, state: read.state, reference: read.reference, storage: saved.storage, saved: false };
+      }
+    }
+    const read = last as Awaited<ReturnType<typeof readBudgetState>>;
+    const { value } = mutator(read.state, read.reference);
+    return { value, state: read.state, reference: read.reference, storage: read.storage, saved: false };
+  });
+}
+
+/** Own-account budget view; registers the account in the roster once. */
+export async function budgetViewFor(person: BudgetPerson): Promise<{
+  account: AccountBudget; summary: BudgetSummary; storage: BudgetStorage;
+}> {
+  const { value, storage } = await mutateBudget((state, reference) => {
+    const before = findRosterEntry(state, person);
+    const dirty = !before || before.kind !== person.kind
+      || (person.staff_number && before.staff_number !== person.staff_number);
+    if (dirty) syncRoster(state, [{ ...person }]);
+    return {
+      value: { account: accountBudget(state, person, reference), summary: budgetSummary(state, reference) },
+      dirty: Boolean(dirty),
+    };
+  });
+  return { ...value, storage };
+}
+
+/**
+ * Server-side cap check before a model call. At 100% the policy either
+ * stops the turn with a plain message or switches to the cheapest
+ * configured model slot. Developer/test turns are exempt from the cap
+ * but still metered unless they are test runs.
+ */
+export async function budgetGate(person: BudgetPerson): Promise<{
+  account: AccountBudget; action: "allow" | "cheap" | "stop"; warning_80: boolean;
+  state: BudgetState; reference: { provider: string; model: string };
+}> {
+  const { value, state, reference } = await mutateBudget((budgetState, ref) => {
+    const before = findRosterEntry(budgetState, person);
+    const dirty = !before || before.kind !== person.kind;
+    if (dirty) syncRoster(budgetState, [{ ...person }]);
+    const account = accountBudget(budgetState, person, ref);
+    return { value: account, dirty: Boolean(dirty) };
+  });
+  const decision = capDecision(state, value, person.exempt === true);
+  return { account: value, action: decision.action, warning_80: decision.warning_80, state, reference };
+}
+
+/**
+ * The cheap slot for the 100% policy: the management-named cheap
+ * provider/model when it is one of the configured slots (so a key
+ * exists), otherwise the cheapest priced configured slot. Null when no
+ * configured slot is cheaper than the primary — the turn then stops.
+ */
+export function cheapSettings(settings: ModelSettings, state: BudgetState): ModelSettings | null {
+  const candidates = [settings, ...(settings.fallback ? [settings.fallback] : [])];
+  const priceOf = (slot: ModelSettings) => blendedNgnPerMillion(
+    state, pricingFor(state, slot.provider || presetForUrl(slot.url)?.id || "custom", slot.model),
+  );
+  const named = state.config.cheap_model
+    ? candidates.find((slot) => slot.model === state.config.cheap_model
+      && (!state.config.cheap_provider
+        || (slot.provider || presetForUrl(slot.url)?.id || "custom") === state.config.cheap_provider))
+    : undefined;
+  if (named) return { ...named, fallback: null };
+  const cheapest = [...candidates].sort((a, b) => priceOf(a) - priceOf(b))[0];
+  if (cheapest && priceOf(cheapest) < priceOf(settings)) return { ...cheapest, fallback: null };
+  return null;
+}
+
+export function proprietorBudgetPerson(current: CurrentSession): BudgetPerson {
+  if (current.budgetPerson) return current.budgetPerson;
+  const person = (current.context.person || {}) as Record<string, unknown>;
+  return {
+    person_id: String(person.person_id || person.staff_id || current.id),
+    name: String(person.full_name || "Proprietor"),
+    staff_number: String(person.staff_number || ""),
+    designation: String(person.designation || "Proprietor"),
+    kind: "management",
+    exempt: authorityIsAdmin(current.context),
+  };
+}
+
+export { BUDGET_EXHAUSTED_MESSAGE };
+export { auditBudget, budgetSummary, cleanBudgetState, costForUsage, currentTerm };
+
 
 /** The allowance is kept with the school settings so both accounts see the same meter. */
 export async function readUsage(current: CurrentSession) {
@@ -2448,7 +2709,7 @@ export async function askProvider(
   budgetMs = 60000,
   noTools = false,
   retriedEffort = false,
-  onAttempts?: (attempts: ProviderAttempt[]) => void,
+  onAttempts?: (attempts: ProviderAttempt[]) => void | Promise<void>,
 ) {
   const chain: ModelSettings = { ...settings, url: settings.url || url };
   const result = await askWithFailover(chain, (slotStyle, slot) => {
@@ -2461,7 +2722,7 @@ export async function askProvider(
         : {}),
     };
   }, budgetMs);
-  onAttempts?.(result.attempts);
+  await onAttempts?.(result.attempts);
   if ("turn" in result) return { turn: result.turn, attempts: result.attempts, settings: result.settings };
   const failure = result.failure;
   if (failure.status === 400 && settings.effort && !retriedEffort
@@ -2554,18 +2815,35 @@ export async function gateway(messages: unknown[], settings: ModelSettings, curr
   let failures = 0;
   /** Failed calls still unresolved, keyed so a later success clears its own. */
   const failed = new Map<string, true>();
+  const budgetPerson = proprietorBudgetPerson(current);
+  let activeSettings = settings;
   while (true) {
     const left = totalBudget - (Date.now() - started);
     // A tool round needs real room; below this a closing answer is worth more.
     if (left < 11000) { ranOut = true; break; }
-    let answer = await askProvider(url, settings, style, history, Math.min(60000, left), false, false,
-      (attempts) => { void recordModelUse(current, "proprietor", attempts); });
+    if (!current.budgetTest) {
+      const gate = await budgetGate(budgetPerson).catch(() => null);
+      if (gate?.action === "stop") {
+        return { ok: false, status: 429, code: "ASSISTANT_BUDGET_EXHAUSTED", detail: BUDGET_EXHAUSTED_MESSAGE };
+      }
+      if (gate?.action === "cheap") {
+        const cheap = cheapSettings(settings, gate.state);
+        if (!cheap) {
+          return { ok: false, status: 429, code: "ASSISTANT_BUDGET_EXHAUSTED", detail: BUDGET_EXHAUSTED_MESSAGE };
+        }
+        activeSettings = cheap;
+        url = cheap.url;
+        style = styleOfUrl(url);
+      }
+    }
+    let answer = await askProvider(url, activeSettings, style, history, Math.min(60000, left), false, false,
+      async (attempts) => { await recordModelUse(current, "proprietor", attempts, budgetPerson, !current.budgetTest); });
     if (answer.failure && style === "chat" && !retriedStyle && /responses/i.test(answer.failure.detail)) {
       retriedStyle = true;
       style = "responses";
       url = url.replace(/\/chat\/completions$/, "/responses");
-      answer = await askProvider(url, settings, style, history, Math.min(60000, left), false, false,
-        (attempts) => { void recordModelUse(current, "proprietor", attempts); });
+      answer = await askProvider(url, activeSettings, style, history, Math.min(60000, left), false, false,
+        async (attempts) => { await recordModelUse(current, "proprietor", attempts, budgetPerson, !current.budgetTest); });
     }
     if (answer.failure) {
       if ((answer.failure.code === "ASSISTANT_MODEL_TIMEOUT" || answer.failure.code === "ASSISTANT_MODEL_BUSY" || answer.failure.code === "ASSISTANT_MODEL_RATE_LIMITED") && (partial || used.length)) { ranOut = true; break; }
@@ -2645,13 +2923,13 @@ export async function gateway(messages: unknown[], settings: ModelSettings, curr
     if (closingLeft >= 4000) {
       const closing = await askProvider(
         url,
-        settings,
+        activeSettings,
         style,
         [...history, { role: "user", content: "Use only the completed tool results above. Give the best complete answer you can now, cite the exact tool numbers, clearly say if any requested part is still missing, and do not ask the proprietor to continue the same request." }],
         Math.min(14000, closingLeft),
         true,
         false,
-        (attempts) => { void recordModelUse(current, "proprietor", attempts); },
+        async (attempts) => { await recordModelUse(current, "proprietor", attempts, budgetPerson, !current.budgetTest); },
       );
       if (!closing.failure && closing.turn && (closing.turn as Turn).text) {
         return { ok: true, text: `${(closing.turn as Turn).text}${note}`, usage: null, steps: used, truncated: true, document: doc || undefined };
@@ -3108,8 +3386,17 @@ export async function GET(request: NextRequest) {
     if (schoolModel && !models.some((option) => option.id === schoolModel.model)) {
       models.unshift({ id: schoolModel.model, label: schoolModel.label || schoolModel.model, description: "Used by every account." });
     }
+    const budget = await budgetViewFor(proprietorBudgetPerson(current)).catch(() => null);
     return Response.json({
       usage,
+      budget: budget?.account || null,
+      budget_summary: budget ? {
+        purse_ngn: budget.summary.purse_ngn,
+        purse_is_placeholder: budget.summary.purse_is_placeholder,
+        pool_remaining_ngn: budget.summary.pool_remaining_ngn,
+        term_label: budget.summary.term_label,
+        academic_session: budget.summary.academic_session,
+      } : null,
       ok: true,
       configured: Boolean(DEEPSEEK_KEY || GATEWAY_KEY || schoolModel?.has_key),
       results_url: portalOrigins.results,
@@ -3416,6 +3703,8 @@ export async function POST(request: NextRequest) {
     // A test turn is the developer checking the assistant. It never moves the
     // proprietor's balance, whether the flag comes from the app or a header.
     const isTestRun = body.test === true || request.headers.get("x-assistant-test") === "1";
+    current.budgetTest = isTestRun;
+    current.budgetPerson = proprietorBudgetPerson(current);
 
     if (body.action === "usage") {
       const saved = await saveUsage(current, body.usage);
@@ -3515,6 +3804,16 @@ export async function POST(request: NextRequest) {
 
 
     if (body.async === true) {
+      if (!isTestRun) {
+        const gate = await budgetGate(current.budgetPerson).catch(() => null);
+        if (gate?.action === "stop"
+          || (gate?.action === "cheap" && !cheapSettings(settings, gate.state))) {
+          return Response.json({
+            ok: false, code: "ASSISTANT_BUDGET_EXHAUSTED",
+            detail: BUDGET_EXHAUSTED_MESSAGE, budget: gate.account,
+          }, { status: 200, headers: noStoreHeaders() });
+        }
+      }
       if (!settings.key) {
         return Response.json({ ok: false, code: "ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED", detail: "No model API key is saved for this account.", model: settings.model }, { status: 200, headers: noStoreHeaders() });
       }
@@ -3551,9 +3850,17 @@ export async function POST(request: NextRequest) {
     }
 
     const answer = await runTurnFor(current, settings, messages, startedAt);
-    if (!isAdmin && !isTestRun && answer.ok === true) {
-      const charged = await chargeUsage(current);
-      if (charged) answer.usage = charged;
+    if (answer.ok === true) {
+      const budget = await budgetViewFor(current.budgetPerson).catch(() => null);
+      if (budget) {
+        answer.budget = budget.account;
+        // Keep the old ring working: percent left of the term allowance.
+        answer.usage = {
+          percent: Math.max(0, Math.round((100 - budget.account.percent_used) * 10) / 10),
+          cost: 0, days: 0, until: 0,
+        };
+        if (budget.account.warning_80) answer.budget_warning = true;
+      }
     }
     return Response.json(answer, { headers: noStoreHeaders() });
   } catch (caught) {
