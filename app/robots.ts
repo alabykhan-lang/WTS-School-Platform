@@ -8,6 +8,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
     },
     sitemap: `${school.url}/sitemap.xml`,
-    host: school.url,
+    host: new URL(school.url).host,
   };
 }
