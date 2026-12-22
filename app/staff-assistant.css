@@ -1,0 +1,30 @@
+.sa-page { max-width: 860px; margin: 0 auto; padding: 20px 16px 120px; }
+.sa-head h1 { margin: 8px 0 4px; font-size: 1.9rem; }
+.sa-back { font-weight: 600; text-decoration: none; }
+.sa-sub { margin: 0 0 10px; opacity: .85; }
+.sa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sa-chip { border: 1px solid rgba(0,0,0,.18); border-radius: 999px; padding: 3px 10px; font-size: .82rem; }
+.sa-scope { font-size: .92rem; opacity: .9; }
+.sa-card { border: 1px solid rgba(0,0,0,.14); border-radius: 14px; padding: 18px; margin: 16px 0; }
+.sa-chat { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.sa-msg { max-width: 88%; border-radius: 16px; padding: 10px 14px; white-space: pre-wrap; }
+.sa-msg p { margin: 0; }
+.sa-msg-user { align-self: flex-end; background: #14532d; color: #fff; }
+.sa-msg-assistant { align-self: flex-start; background: rgba(0,0,0,.06); }
+.sa-starters { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sa-starter { border: 1px solid rgba(0,0,0,.2); background: transparent; border-radius: 999px; padding: 8px 14px; cursor: pointer; text-align: left; }
+.sa-approval { margin-top: 10px; border: 1px solid rgba(0,0,0,.25); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #fff; color: #111; }
+.sa-approval div { display: flex; gap: 8px; flex-wrap: wrap; }
+.sa-done { margin-top: 8px !important; font-weight: 600; }
+.sa-busy { opacity: .7; }
+.sa-composer { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; width: min(860px, calc(100% - 24px)); display: flex; gap: 8px; background: #fff; border: 1px solid rgba(0,0,0,.18); border-radius: 16px; padding: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.14); }
+.sa-composer textarea { flex: 1; border: 0; resize: none; font: inherit; padding: 8px; outline: none; }
+.sa-btn { background: #14532d; color: #fff; border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+.sa-btn:disabled { opacity: .55; cursor: default; }
+.sa-btn-ghost { background: transparent; color: inherit; border: 1px solid rgba(0,0,0,.25); }
+.sa-config h2 { margin: 20px 0 8px; font-size: 1.1rem; }
+.sa-config-row { border-top: 1px solid rgba(0,0,0,.1); padding: 12px 0; }
+.sa-config-fields { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 8px; }
+.sa-field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; }
+.sa-field select, .sa-field input { padding: 7px; border-radius: 8px; border: 1px solid rgba(0,0,0,.25); font: inherit; }
+@media (max-width: 640px) { .sa-msg { max-width: 96%; } .sa-head h1 { font-size: 1.55rem; } }
