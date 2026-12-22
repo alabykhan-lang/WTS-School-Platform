@@ -157,8 +157,16 @@ function OverrideEditor({ title, initial, onSave }: {
   );
 }
 
-export function StaffAssistantClient() {
-  const [context, setContext] = useState<Context | null>(null);
+export function StaffAssistantClient({
+  mode = "page",
+  initialContext,
+  onClose,
+}: {
+  mode?: "page" | "panel";
+  initialContext?: Context;
+  onClose?: () => void;
+}) {
+  const [context, setContext] = useState<Context | null>(initialContext || null);
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -187,7 +195,7 @@ export function StaffAssistantClient() {
     if (payload.ok && Array.isArray(payload.drafts)) setDrafts(payload.drafts as ExamDraft[]);
   }
 
-  useEffect(() => { if (context) void loadDrafts(); }, [context?.person?.full_name]);
+  useEffect(() => { if (context && mode === "page") void loadDrafts(); }, [context?.person?.full_name, mode]);
 
   async function send(text: string) {
     const trimmed = text.trim();
@@ -319,6 +327,63 @@ export function StaffAssistantClient() {
   const disabled = !context.is_management && policy && (!policy.enabled || !policy.reads_enabled);
   const subjects = context.allocations?.subjects || [];
   const classes = context.allocations?.classes || [];
+
+  if (mode === "panel" || mode === "page") {
+    return (
+      <div className={mode === "panel" ? "assistant-chat-shell" : "assistant-simple-page"}>
+        {mode === "page" && <header className="assistant-page-brand"><span className="assistant-avatar assistant-avatar-small" aria-hidden="true"><span className="assistant-avatar-face"><i /></span></span><span>My Assistant</span></header>}
+        {!messages.length && (
+          <div className="assistant-welcome">
+            <p className="assistant-greeting">Hello {person.full_name?.trim().split(/\s+/)[0] || "there"}, what can I do for you?</p>
+            <p className="assistant-welcome-note">Pick a topic or ask me anything.</p>
+            <div className="assistant-suggestions">
+              {[
+                "What duties and score-entry slots are open for me?",
+                "Which exam slots are assigned to me?",
+                "Help me with my Teaching Compass",
+                "Any new notices for me?",
+              ].map((starter) => <button key={starter} type="button" disabled={Boolean(disabled)} onClick={() => void send(starter)}>{starter}</button>)}
+            </div>
+          </div>
+        )}
+        <div className="assistant-chat-messages" aria-live="polite">
+          {messages.map((message, index) => <div key={index} className={`sa-msg sa-msg-${message.role}`}>
+            <p>{message.content}</p>
+            {message.approval && <div className="sa-approval"><strong>Confirm before saving</strong><span>{message.approval.summary || message.approval.label}</span><div>
+              <button type="button" className="sa-btn" disabled={busy} onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
+              <button type="button" className="sa-btn sa-btn-ghost" disabled={busy} onClick={() => setMessages((current) => current.map((m, i) => i === index ? { ...m, approval: undefined, done: "Cancelled. Nothing was saved." } : m))}>Cancel</button>
+            </div></div>}
+            {message.document && <p className="sa-done"><a className="sa-btn" href={`/api/staff-assistant?card=${encodeURIComponent(message.document.student)}&class=${encodeURIComponent(message.document.classKey)}&term=${encodeURIComponent(message.document.term)}&session=${encodeURIComponent(message.document.session)}&format=pdf`}>Download report card — {message.document.name}</a></p>}
+            {message.done && <p className="sa-done">{message.done}</p>}
+          </div>)}
+          {busy && <p className="sa-busy" role="status">Working<span className="assistant-typing" aria-label="…"><i /><i /><i /></span></p>}
+          <div ref={endRef} />
+        </div>
+        {error && <p className="assistant-inline-error" role="alert">{error}</p>}
+        {disabled ? <p className="assistant-inline-error" role="alert">{friendly(policy && !policy.enabled ? "STAFF_ASSISTANT_DISABLED" : "STAFF_ASSISTANT_READS_DISABLED")}</p> : (
+          <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); void send(input); }}>
+            <label className="sr-only" htmlFor="assistant-chat-input">Message your assistant</label>
+            <textarea id="assistant-chat-input" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
+            <button type="submit" disabled={busy || !input.trim()} aria-label="Send message">Send</button>
+          </form>
+        )}
+        <details className="assistant-info">
+          <summary aria-label="Assistant information and settings"><span aria-hidden="true">ⓘ</span> About & settings</summary>
+          <p>Your assistant can help with your own duties, exam slots, Teaching Compass, notices and other school work available to your account.</p>
+          <p>{policy?.writes_enabled ? "Any change needs your confirmation first." : "Changes are off for your account. Your assistant can still help with questions."} {context.usage ? `Today: ${context.usage.used_today} of ${context.usage.daily_cap}.` : ""}</p>
+          {context.is_management && <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>{showConfig ? "Hide management settings" : "Management settings"}</button>}
+          {showConfig && config && <section className="sa-card sa-config" aria-label="Assistant management settings">
+            <h2>Default for all staff</h2>
+            <p>New accounts inherit this default. Proposed changes still need confirmation.</p>
+            {config.default && <OverrideEditor title="Default for all staff" initial={config.default} onSave={(p) => saveConfig("default", "", { enabled: p.enabled ?? true, reads_enabled: p.reads_enabled ?? true, writes_enabled: p.writes_enabled ?? false, daily_cap: p.daily_cap ?? 30 })} />}
+            <h2>Role overrides</h2>{(config.known_roles || []).map((role) => { const existing = (config.roles || []).find((item) => item.role_code === role); return <OverrideEditor key={role} title={role.replaceAll("_", " ")} initial={existing || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }} onSave={(p) => saveConfig("role", role, p)} />; })}
+            <h2>Account overrides</h2>{(config.accounts || []).map((account) => <OverrideEditor key={account.person_id} title={`${account.full_name}${account.staff_number ? ` · ${account.staff_number}` : ""}`} initial={account.override || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }} onSave={(p) => saveConfig("account", account.person_id, p)} />)}
+          </section>}
+        </details>
+        {mode === "page" && <p className="assistant-back-link"><Link href="/workspace">Back to Staff Portal</Link></p>}
+      </div>
+    );
+  }
 
   return (
     <main className="sa-page">

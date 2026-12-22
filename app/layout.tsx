@@ -4,7 +4,9 @@ import "./globals.css";
 import "./public-pass.css";
 import "./workspace.css";
 import "./assistant.css";
+import "./staff-assistant.css";
 import "./school-home.css";
+import { FloatingStaffAssistant } from "./_components/FloatingStaffAssistant";
 import { FloatingWhatsApp } from "./_components/FloatingWhatsApp";
 import { SiteFooter } from "./_components/SiteFooter";
 import { SiteHeader } from "./_components/SiteHeader";
@@ -104,7 +106,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <a className="skipLink" href="#main-content">Skip to main content</a>
         {protectedRoute ? null : <SiteHeader />}
         {children}
-        {protectedRoute ? null : <><SiteFooter /><FloatingWhatsApp /><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schoolStructuredData) }} /></>}
+        {protectedRoute && (requestHeaders.get("cookie") || "").split(";").some((cookie) => cookie.trim().startsWith("wts_school_workspace_session=")) ? <FloatingStaffAssistant /> : null}
+        {!protectedRoute ? <><SiteFooter /><FloatingWhatsApp /><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schoolStructuredData) }} /></> : null}
       </body>
     </html>
   );
