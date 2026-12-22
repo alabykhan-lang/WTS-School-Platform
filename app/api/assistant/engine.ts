@@ -1,10 +1,18 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { after, NextRequest } from "next/server";
 import { callPrivilegedRpc, IdentityApiError, isSameOrigin, noStoreHeaders, resultErrorResponse } from "../identity/_lib";
 import { workspaceSessionFromRequest } from "../workspace-session/_lib";
 import { portalOrigins } from "../../../data/portal-config";
 import { autoRemark, cardErrorPage, cardPage, CARD_SECTION_LABELS, CARD_SECTIONS, gradeOf, totalOf, dateText } from "./card";
 import type { CardData } from "./card";
+import {
+  askWithFailover, isFailoverFailure, mergeModelConfig, normaliseProviderUrl,
+  parseSchoolModelConfig, presetById, providerFailure, presetForUrl, PROVIDER_PRESETS,
+  publicModelConfig, readChatTurn, readResponsesPayload, resolveModelChain, styleOfUrl, usageTokens,
+  type ModelScope, type ModelSettings, type ProviderAttempt, type SchoolModelConfig,
+} from "./model-config";
+export { PROVIDER_PRESETS } from "./model-config";
+export type { ModelSettings } from "./model-config";
 import { cardPdf } from "./card-pdf";
 
 export const runtime = "nodejs";
@@ -46,32 +54,13 @@ export function hostOfUrl(value: string) {
   try { return new URL(value).hostname; } catch { return ""; }
 }
 
-/** Known provider hosts that need a path before chat/completions, e.g. Google's OpenAI bridge. */
-export const PROVIDER_BASES: Record<string, string> = {
-  "generativelanguage.googleapis.com": "/v1beta/openai",
-  "api.openai.com": "/v1",
-  "api.deepseek.com": "/v1",
-  "platform.yeta.ai": "/v1",
-  "api.xingchiapi.com": "/v1",
-  "openrouter.ai": "/api/v1",
-  "api.mistral.ai": "/v1",
-  "api.groq.com": "/openai/v1",
-};
-
-/** Only https chat-completions endpoints are accepted, and a bare provider address is completed for the user. */
+/** Only https endpoints are accepted, and a bare provider address is completed for the user. */
 export function readProviderUrl(value: unknown) {
-  const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw) return "";
-  let parsed: URL;
-  try { parsed = new URL(raw); } catch { throw new IdentityApiError("ASSISTANT_PROVIDER_URL_INVALID", 400); }
-  if (parsed.protocol !== "https:") throw new IdentityApiError("ASSISTANT_PROVIDER_URL_INVALID", 400);
-  const normalised = parsed.toString().replace(/\/+$/, "");
-  const path = parsed.pathname.replace(/\/+$/, "");
-  if (/\/(chat\/completions|responses)$/.test(path)) return normalised;
-  const base = path === "" ? PROVIDER_BASES[parsed.hostname] || "/v1" : "";
-  if (parsed.hostname === "api.xingchiapi.com") return `${parsed.origin}${base || "/v1"}/responses`;
-  if (base) return `${parsed.origin}${base}/chat/completions`;
-  return `${normalised}/chat/completions`;
+  try {
+    return normaliseProviderUrl(value);
+  } catch {
+    throw new IdentityApiError("ASSISTANT_PROVIDER_URL_INVALID", 400);
+  }
 }
 
 export function authorityClassification(context: Record<string, unknown>) {
@@ -590,73 +579,300 @@ export function cleanUsage(raw: unknown): Usage | null {
 const TICK_SECRET = process.env.ASSISTANT_TICK_SECRET || "";
 
 /**
- * The model the developer picked for the whole school. Its key stays on the
- * server, so the proprietor's account answers through the same model without
- * a key on their phone.
+ * The versatile school model config: staff primary + fallback, plus an
+ * optional proprietor override. Keys stay on the server and are write-only
+ * in the panel (masked hints only).
+ *
+ * Storage prefers the dedicated config RPC (migration
+ * 20261222120000_assistant_model_config.sql). Until that migration is
+ * applied, the same config is stored through the legacy single-model RPC:
+ * the staff primary in the flat fields and the whole config AES-256-GCM
+ * encrypted (key derived from the server tick secret) in the label field,
+ * so a raw read of the row never exposes a provider key.
  */
-export async function readSchoolModel(withKey = false): Promise<Record<string, unknown> | null> {
+const MODEL_CONFIG_BLOB_PREFIX = "wts-model-config:v1:";
+
+function modelConfigKey() {
+  return TICK_SECRET ? createHash("sha256").update(`wts-model-config:${TICK_SECRET}`).digest() : null;
+}
+
+function encryptModelConfig(config: SchoolModelConfig): string {
+  const key = modelConfigKey();
+  if (!key) return "";
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
+  return MODEL_CONFIG_BLOB_PREFIX + [iv, cipher.getAuthTag(), body]
+    .map((part) => part.toString("base64url")).join(".");
+}
+
+function decryptModelConfig(label: unknown): SchoolModelConfig | null {
+  const value = typeof label === "string" ? label : "";
+  if (!value.startsWith(MODEL_CONFIG_BLOB_PREFIX)) return null;
+  const key = modelConfigKey();
+  if (!key) return null;
   try {
-    const value = await callPrivilegedRpc<Record<string, unknown> | null>("school_assistant_model_read", {
-      p_with_key: withKey,
-      p_secret: withKey ? TICK_SECRET : null,
-    });
-    return value && typeof value === "object" ? value : null;
+    const [iv, tag, body] = value.slice(MODEL_CONFIG_BLOB_PREFIX.length)
+      .split(".").map((part) => Buffer.from(part, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
+    return parseSchoolModelConfig(JSON.parse(plain) as Record<string, unknown>);
   } catch {
     return null;
   }
 }
 
-/** A saved school model turned into what the provider call needs, or null when unusable. */
-export function schoolModelSettings(raw: Record<string, unknown> | null): ModelSettings | null {
+/** Full saved config (keys included, server only), or null when unset. */
+export async function readSchoolModelConfig(): Promise<SchoolModelConfig | null> {
+  try {
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>(
+      "school_assistant_model_config_read",
+      { p_with_key: true, p_secret: TICK_SECRET },
+      8000,
+    );
+    const parsed = parseSchoolModelConfig(value);
+    if (parsed) return parsed;
+  } catch { /* dedicated RPC not applied yet; legacy row below */ }
+  try {
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>("school_assistant_model_read", {
+      p_with_key: true,
+      p_secret: TICK_SECRET,
+    });
+    if (!value || typeof value !== "object") return null;
+    return decryptModelConfig(value.label) || parseSchoolModelConfig(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Legacy flat view of the staff primary, for existing callers. The label is
+ * always the human label, never the encrypted config blob.
+ */
+export async function readSchoolModel(withKey = false): Promise<Record<string, unknown> | null> {
+  const config = await readSchoolModelConfig();
+  const primary = config?.staff.primary;
+  if (!config || !primary) return null;
+  return {
+    model: primary.model,
+    label: primary.label,
+    url: primary.url,
+    effort: primary.effort,
+    provider: primary.provider,
+    has_key: Boolean(primary.key),
+    ...(withKey ? { key: primary.key, config } : { config_public: publicModelConfig(config) }),
+    updated_at: config.updated_at || null,
+    updated_by: config.updated_by || null,
+  };
+}
+
+/** Saved chain for one assistant (proprietor override wins for proprietor). */
+export function schoolModelSettings(
+  raw: Record<string, unknown> | null,
+  scope: ModelScope = "proprietor",
+): ModelSettings | null {
   if (!raw) return null;
+  const config = (raw.config as SchoolModelConfig | undefined)
+    || parseSchoolModelConfig(raw);
+  const chain = resolveModelChain(config, scope);
+  if (chain) return chain;
+  // Legacy flat row without a usable nested config.
   const model = String(raw.model || "").trim();
   const key = String(raw.key || "").trim();
   if (!model || !key) return null;
   let url = PROVIDER_URL;
-  try {
-    url = readProviderUrl(raw.url) || PROVIDER_URL;
-  } catch {
-    url = PROVIDER_URL;
-  }
+  try { url = readProviderUrl(raw.url) || PROVIDER_URL; } catch { url = PROVIDER_URL; }
   const effort = ["low", "medium", "high"].includes(String(raw.effort || "")) ? String(raw.effort) : undefined;
   return { key, url, model, label: String(raw.label || model), effort };
 }
 
-/**
- * Save the model picked by the developer as the school's model. An empty key
- * keeps the saved one, so switching the model name does not ask for the key
- * again. The response never carries the key.
- */
-export async function saveSchoolModel(current: CurrentSession, body: Record<string, unknown>) {
-  const model = typeof body.model === "string" ? body.model.trim().slice(0, 120) : "";
-  const label = typeof body.label === "string" ? body.label.trim().slice(0, 120) : "";
-  const key = typeof body.provider_key === "string" ? body.provider_key.trim() : "";
-  const effort = ["low", "medium", "high"].includes(String(body.effort || "")) ? String(body.effort) : "";
-  if (!model) return { ok: false, code: "ASSISTANT_MODEL_NOT_AVAILABLE" };
-  if (key.length > 500) throw new IdentityApiError("ASSISTANT_PROVIDER_KEY_INVALID", 400);
-  const url = readProviderUrl(body.provider_url);
-  const person = (current.context.person || {}) as Record<string, unknown>;
-  const by = String(person.full_name || person.staff_number || "").slice(0, 120);
+export async function schoolModelChain(scope: ModelScope): Promise<ModelSettings | null> {
+  return resolveModelChain(await readSchoolModelConfig(), scope);
+}
+
+async function persistSchoolModelConfig(config: SchoolModelConfig, by: string) {
+  const stamped: SchoolModelConfig = {
+    ...config,
+    updated_at: new Date().toISOString(),
+    updated_by: by,
+  };
+  try {
+    const saved = await callPrivilegedRpc<Record<string, unknown>>(
+      "school_assistant_model_config_save",
+      { p_config: stamped, p_by: by, p_secret: TICK_SECRET },
+      8000,
+    );
+    if (saved?.ok === true) return { ok: true, config: publicModelConfig(stamped), storage: "config_rpc" };
+  } catch { /* fall through to the legacy row */ }
+  const primary = stamped.staff.primary;
+  if (!primary) return { ok: false, code: "ASSISTANT_MODEL_NOT_AVAILABLE" };
+  const blob = encryptModelConfig(stamped);
+  if (!blob) return { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED", detail: "Server model-config secret is not set." };
+  // The legacy RPC keeps the old key when p_key is empty; clear first when
+  // the primary key was deliberately removed so it cannot resurrect.
+  if (!primary.key) await clearSchoolModel().catch(() => null);
   const saved = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_save", {
-    p_model: model,
-    p_label: label,
-    p_url: url,
-    p_key: key,
-    p_effort: effort,
+    p_model: primary.model,
+    p_label: blob,
+    p_url: primary.url,
+    p_key: primary.key,
+    p_effort: primary.effort,
     p_by: by,
     p_secret: TICK_SECRET,
   });
-  return saved && typeof saved === "object" ? saved : { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
+  if (!saved || saved.ok !== true) return { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
+  return { ok: true, config: publicModelConfig(stamped), storage: "legacy_encrypted" };
+}
+
+/** Panel save: merge primary/fallback/override, blank keys keep saved keys. */
+export async function saveSchoolModelConfig(current: CurrentSession, body: Record<string, unknown>) {
+  const existing = await readSchoolModelConfig();
+  let merged: SchoolModelConfig;
+  try {
+    merged = mergeModelConfig(existing, body);
+  } catch (caught) {
+    throw new IdentityApiError((caught as Error).message || "ASSISTANT_MODEL_SAVE_FAILED", 400);
+  }
+  if (!merged.staff.primary) return { ok: false, code: "ASSISTANT_MODEL_NOT_AVAILABLE" };
+  for (const scope of [merged.staff, merged.proprietor]) {
+    for (const slot of [scope?.primary, scope?.fallback]) {
+      if (slot && !slot.url) throw new IdentityApiError("ASSISTANT_PROVIDER_URL_INVALID", 400);
+    }
+  }
+  const person = (current.context.person || {}) as Record<string, unknown>;
+  const by = String(person.full_name || person.staff_number || "").slice(0, 120);
+  const saved = await persistSchoolModelConfig(merged, by);
+  if (saved.ok && "storage" in saved) {
+    await recordModelAudit(current, "model_config_save", {
+      staff_primary: merged.staff.primary?.model || null,
+      staff_fallback: merged.staff.fallback?.model || null,
+      proprietor_override: Boolean(merged.proprietor?.primary),
+      storage: (saved as { storage?: string }).storage,
+    }).catch(() => null);
+  }
+  return saved;
+}
+
+/**
+ * Save the model picked by the developer as the school's model (legacy
+ * single-model action). It updates the staff primary and preserves any
+ * fallback / proprietor override already saved. An empty key keeps the
+ * saved one. The response never carries the key.
+ */
+export async function saveSchoolModel(current: CurrentSession, body: Record<string, unknown>) {
+  const model = typeof body.model === "string" ? body.model.trim().slice(0, 120) : "";
+  if (!model) return { ok: false, code: "ASSISTANT_MODEL_NOT_AVAILABLE" };
+  const url = readProviderUrl(body.provider_url);
+  const provider = String(body.provider || presetForUrl(url)?.id || "custom");
+  const saved = await saveSchoolModelConfig(current, {
+    staff: {
+      primary: {
+        provider,
+        model,
+        label: typeof body.label === "string" && body.label.trim() ? body.label.trim() : model,
+        url,
+        key: typeof body.provider_key === "string" ? body.provider_key.trim() : "",
+        effort: String(body.effort || ""),
+        user_agent: presetById(provider)?.userAgent || "",
+      },
+    },
+  });
+  if (!saved.ok) return saved;
+  const config = (saved as { config?: ReturnType<typeof publicModelConfig> }).config;
+  return {
+    ok: true,
+    model,
+    label: config?.staff.primary?.label || model,
+    url: config?.staff.primary?.url || url,
+    has_key: config?.staff.primary?.has_key === true,
+    config,
+  };
 }
 
 export async function clearSchoolModel() {
   try {
+    await callPrivilegedRpc("school_assistant_model_config_clear", { p_secret: TICK_SECRET }, 8000)
+      .catch(() => null);
     const cleared = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_model_clear", {
       p_secret: TICK_SECRET,
     });
     return cleared && typeof cleared === "object" ? cleared : { ok: true };
   } catch {
     return { ok: false, code: "ASSISTANT_MODEL_SAVE_FAILED" };
+  }
+}
+
+/**
+ * Unified metering + audit for both assistants: every provider attempt
+ * (primary and any fallback) is recorded in one shape, in the shared
+ * staff-assistant audit trail and, once its migration is applied, in the
+ * model-usage table the panel summarises. Never records keys or prompts.
+ */
+export async function recordModelAudit(
+  current: { id: string; secret: string },
+  action: string,
+  detail: Record<string, unknown>,
+) {
+  if (!current.id || current.id === "dev-session") return;
+  await callPrivilegedRpc("staff_assistant_audit", {
+    p_session_id: current.id,
+    p_session_secret: current.secret,
+    p_action: action,
+    p_tool: "model",
+    p_detail: detail,
+  }, 8000);
+}
+
+export async function recordModelUse(
+  current: { id: string; secret: string },
+  scope: ModelScope,
+  attempts: ProviderAttempt[],
+) {
+  for (const attempt of attempts) {
+    const tokens = usageTokens(attempt.usage);
+    const detail = {
+      scope,
+      provider: attempt.settings.provider || presetForUrl(attempt.settings.url)?.id || "custom",
+      model: attempt.settings.model,
+      host: hostOfUrl(attempt.settings.url),
+      ok: attempt.ok,
+      status: attempt.status,
+      code: attempt.code,
+      ms: attempt.ms,
+      fallback: attempt.fallback,
+      input_tokens: tokens.input,
+      output_tokens: tokens.output,
+      total_tokens: tokens.total,
+    };
+    await recordModelAudit(current, "model_call", detail).catch(() => null);
+    await callPrivilegedRpc("school_assistant_model_usage_record", {
+      p_secret: TICK_SECRET,
+      p_scope: scope,
+      p_provider: detail.provider,
+      p_model: detail.model,
+      p_ok: attempt.ok,
+      p_status: attempt.status,
+      p_code: attempt.code,
+      p_ms: attempt.ms,
+      p_fallback: attempt.fallback,
+      p_input_tokens: tokens.input,
+      p_output_tokens: tokens.output,
+    }, 8000).catch(() => null);
+  }
+}
+
+/** Panel usage summary; null until the usage-table migration is applied. */
+export async function modelUsageSummary(): Promise<Record<string, unknown> | null> {
+  try {
+    const value = await callPrivilegedRpc<Record<string, unknown> | null>(
+      "school_assistant_model_usage_summary",
+      { p_secret: TICK_SECRET, p_days: 7 },
+      8000,
+    );
+    return value && typeof value === "object" && value.ok === true ? value : null;
+  } catch {
+    return null;
   }
 }
 
@@ -2118,30 +2334,8 @@ export async function runTool(name: string, args: Record<string, unknown>, curre
 export type GatewayFailure = { ok: false; status: number; code: string; detail: string };
 export type CardDoc = { student: string; classKey: string; term: string; session: string; name: string };
 export type GatewaySuccess = { ok: true; text: string; usage: unknown; approval?: Record<string, unknown>; steps?: string[]; truncated?: boolean; document?: CardDoc };
-export type ModelSettings = { key: string; url: string; model: string; label: string; effort?: string };
 
-export function providerFailure(status: number, detail: string): GatewayFailure {
-  const channelMissing = /no available channel|no channel for model|model not available|not available for/i.test(detail);
-  // A used-up balance is not a bad key: say so, so nobody hunts for a typo.
-  // A 429 "quota" is a rate limit, so only call it credit on a refusal.
-  const outOfCredit = /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail)
-    || ([401, 402, 403].includes(status) && /quota|credit|balance/i.test(detail));
-  const badKey = status === 400 && /api key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
-  const code = outOfCredit
-    ? "ASSISTANT_MODEL_QUOTA"
-    : channelMissing
-      ? "ASSISTANT_MODEL_UNAVAILABLE"
-      : status === 401 || status === 403 || badKey
-        ? "ASSISTANT_MODEL_KEY_REJECTED"
-        : status === 404
-          ? "ASSISTANT_MODEL_NOT_FOUND"
-          : status === 429
-            ? "ASSISTANT_MODEL_RATE_LIMITED"
-            : status === 503
-              ? "ASSISTANT_MODEL_BUSY"
-              : "ASSISTANT_MODEL_REQUEST_FAILED";
-  return { ok: false, status, code, detail: detail.slice(0, 400) };
-}
+export { providerFailure } from "./model-config";
 
 /** The models list lives beside the chat endpoint, so the same key can be checked. */
 export function modelListUrl(chatUrl: string) {
@@ -2151,9 +2345,13 @@ export function modelListUrl(chatUrl: string) {
 export async function listModels(settings: ModelSettings): Promise<Response> {
   if (!settings.key) return Response.json({ ok: false, code: "ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED" }, { headers: noStoreHeaders() });
   try {
+    const preset = presetById(settings.provider) || presetForUrl(settings.url);
     const response = await fetch(modelListUrl(settings.url), {
       signal: AbortSignal.timeout(25000),
-      headers: { Authorization: `Bearer ${settings.key}` },
+      headers: {
+        Authorization: `Bearer ${settings.key}`,
+        "User-Agent": settings.userAgent || preset?.userAgent || "opencode/1.18.0",
+      },
       cache: "no-store",
     });
     const text = await response.text();
@@ -2170,7 +2368,8 @@ export async function listModels(settings: ModelSettings): Promise<Response> {
         id: String(row.id || ""),
         kinds: Array.isArray(row.supported_endpoint_types) ? row.supported_endpoint_types.map(String) : [],
       }))
-      .filter((row) => row.id && (!row.kinds.length || row.kinds.includes("openai")))
+      .filter((row) => row.id && (!row.kinds.length
+        || row.kinds.some((kind) => ["openai", "responses", "chat", "chat_completions"].includes(kind))))
       .map((row) => row.id);
     return Response.json({ ok: true, models }, { headers: noStoreHeaders() });
   } catch {
@@ -2227,86 +2426,50 @@ export function responsesBody(history: HistoryItem[], noTools = false) {
       tools: tools.map((tool) => ({ type: "function", name: tool.function.name, description: tool.function.description, parameters: tool.function.parameters })),
       tool_choice: "auto",
     }),
-    stream: false,
+    stream: true,
     store: false,
   };
 }
 
 export function readTurn(style: Style, payload: Record<string, unknown>): Turn {
-  if (style === "chat") {
-    const choices = Array.isArray(payload.choices) ? payload.choices : [];
-    const message = choices[0] && typeof choices[0] === "object" ? (choices[0] as Record<string, unknown>).message as Record<string, unknown> : null;
-    const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
-    return {
-      text: typeof message?.content === "string" ? message.content : "",
-      calls: calls.map((call) => {
-        const item = call as Record<string, unknown>;
-        const fn = item.function as Record<string, unknown>;
-        const extra = item.extra_content && typeof item.extra_content === "object" ? item.extra_content as Record<string, unknown> : undefined;
-        return { id: String(item.id || ""), name: String(fn?.name || ""), args: String(fn?.arguments || "{}"), ...(extra ? { extra } : {}) };
-      }),
-      usage: payload.usage || null,
-    };
-  }
-  const output = Array.isArray(payload.output) ? payload.output as Record<string, unknown>[] : [];
-  let text = typeof payload.output_text === "string" ? payload.output_text : "";
-  const calls: ToolCall[] = [];
-  for (const item of output) {
-    if (item.type === "message" && Array.isArray(item.content)) {
-      for (const part of item.content as Record<string, unknown>[]) {
-        if (part.type === "output_text" && typeof part.text === "string") text += part.text;
-      }
-    }
-    if (item.type === "function_call") {
-      calls.push({ id: String(item.call_id || item.id || ""), name: String(item.name || ""), args: String(item.arguments || "{}") });
-    }
-  }
-  return { text, calls, usage: payload.usage || null };
+  return style === "chat" ? readChatTurn(payload) : readResponsesPayload(payload);
 }
 
-export async function askProvider(url: string, settings: ModelSettings, style: Style, history: HistoryItem[], budgetMs = 60000, noTools = false, retriedEffort = false) {
-  const body = style === "responses" ? responsesBody(history, noTools) : chatBody(history, noTools);
-  const tuned = settings.effort
-    ? { ...body, ...(style === "responses" ? { reasoning: { effort: settings.effort } } : { reasoning_effort: settings.effort }) }
-    : body;
-  let response: Response;
-  try {
-    // A provider that is briefly busy usually answers on the next try, so
-    // retry 429/5xx twice before reporting a failure.
-    for (let attempt = 0; ; attempt += 1) {
-      response = await fetch(url, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${settings.key}`, "Content-Type": "application/json", "User-Agent": "opencode/1.18.0" },
-        body: JSON.stringify({ model: settings.model, temperature: 0.2, ...tuned }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(Math.max(6000, budgetMs)),
-      });
-      const transient = response.status === 429 || response.status === 503 || response.status === 500 || response.status === 502 || response.status === 504;
-      if (!transient || attempt >= 2) break;
-      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 900 : 2200));
-    }
-  } catch (caught) {
-    const timedOut = caught instanceof Error && (caught.name === "TimeoutError" || caught.name === "AbortError");
-    return { failure: { ok: false, status: timedOut ? 504 : 502, code: timedOut ? "ASSISTANT_MODEL_TIMEOUT" : "ASSISTANT_MODEL_UNREACHABLE", detail: timedOut ? "The provider did not answer in time." : "The provider could not be reached from the school server." } as GatewayFailure };
+/**
+ * One provider turn with primary→fallback failover on 429/5xx/timeout.
+ * Responses endpoints stream (stream:true, SSE folded back into a turn
+ * with its tool calls); chat endpoints keep the plain JSON call.
+ */
+export async function askProvider(
+  url: string,
+  settings: ModelSettings,
+  style: Style,
+  history: HistoryItem[],
+  budgetMs = 60000,
+  noTools = false,
+  retriedEffort = false,
+  onAttempts?: (attempts: ProviderAttempt[]) => void,
+) {
+  const chain: ModelSettings = { ...settings, url: settings.url || url };
+  const result = await askWithFailover(chain, (slotStyle, slot) => {
+    const body = slotStyle === "responses" ? responsesBody(history, noTools) : chatBody(history, noTools);
+    return {
+      ...body,
+      ...(slotStyle === "chat" ? { temperature: 0.2 } : {}),
+      ...(slot.effort
+        ? (slotStyle === "responses" ? { reasoning: { effort: slot.effort } } : { reasoning_effort: slot.effort })
+        : {}),
+    };
+  }, budgetMs);
+  onAttempts?.(result.attempts);
+  if ("turn" in result) return { turn: result.turn, attempts: result.attempts, settings: result.settings };
+  const failure = result.failure;
+  if (failure.status === 400 && settings.effort && !retriedEffort
+    && /effort|reasoning|unknown|unexpected|unsupported/i.test(failure.detail)) {
+    return askProvider(url, { ...settings, effort: "", fallback: settings.fallback ? { ...settings.fallback, effort: "" } : settings.fallback },
+      style, history, budgetMs, noTools, true, onAttempts);
   }
-  const text = await response.text();
-  let payload: Record<string, unknown> | null = null;
-  try { payload = JSON.parse(text) as Record<string, unknown>; } catch { payload = null; }
-  if (!response.ok || !payload) {
-    // Some providers wrap the error in a one-item array, e.g. Google.
-    const record = Array.isArray(payload) ? payload[0] as Record<string, unknown> | undefined : payload;
-    const provider = record?.error && typeof record.error === "object" ? record.error as Record<string, unknown> : null;
-    const detail = String(provider?.message || record?.message || text || `Provider replied ${response.status}`).trim();
-    if (response.status === 400 && settings.effort && !retriedEffort && /effort|reasoning|unknown|unexpected|unsupported/i.test(detail)) {
-      return askProvider(url, { ...settings, effort: "" }, style, history, budgetMs, noTools, true);
-    }
-    return { failure: providerFailure(response.status, detail) };
-  }
-  const turn = readTurn(style, payload);
-  if (!turn.text && !turn.calls.length) {
-    return { failure: { ok: false, status: 502, code: "ASSISTANT_MODEL_INVALID_RESPONSE", detail: "The provider returned no message." } as GatewayFailure };
-  }
-  return { turn };
+  return { failure, attempts: result.attempts };
 }
 
 export const MAX_TOOL_CALLS = 14;
@@ -2395,12 +2558,14 @@ export async function gateway(messages: unknown[], settings: ModelSettings, curr
     const left = totalBudget - (Date.now() - started);
     // A tool round needs real room; below this a closing answer is worth more.
     if (left < 11000) { ranOut = true; break; }
-    let answer = await askProvider(url, settings, style, history, Math.min(60000, left));
+    let answer = await askProvider(url, settings, style, history, Math.min(60000, left), false, false,
+      (attempts) => { void recordModelUse(current, "proprietor", attempts); });
     if (answer.failure && style === "chat" && !retriedStyle && /responses/i.test(answer.failure.detail)) {
       retriedStyle = true;
       style = "responses";
       url = url.replace(/\/chat\/completions$/, "/responses");
-      answer = await askProvider(url, settings, style, history, Math.min(60000, left));
+      answer = await askProvider(url, settings, style, history, Math.min(60000, left), false, false,
+        (attempts) => { void recordModelUse(current, "proprietor", attempts); });
     }
     if (answer.failure) {
       if ((answer.failure.code === "ASSISTANT_MODEL_TIMEOUT" || answer.failure.code === "ASSISTANT_MODEL_BUSY" || answer.failure.code === "ASSISTANT_MODEL_RATE_LIMITED") && (partial || used.length)) { ranOut = true; break; }
@@ -2485,6 +2650,8 @@ export async function gateway(messages: unknown[], settings: ModelSettings, curr
         [...history, { role: "user", content: "Use only the completed tool results above. Give the best complete answer you can now, cite the exact tool numbers, clearly say if any requested part is still missing, and do not ask the proprietor to continue the same request." }],
         Math.min(14000, closingLeft),
         true,
+        false,
+        (attempts) => { void recordModelUse(current, "proprietor", attempts); },
       );
       if (!closing.failure && closing.turn && (closing.turn as Turn).text) {
         return { ok: true, text: `${(closing.turn as Turn).text}${note}`, usage: null, steps: used, truncated: true, document: doc || undefined };
@@ -2614,18 +2781,49 @@ export function scoreSheetText(sheet: Record<string, unknown>) {
 export async function testConnection(settings: ModelSettings): Promise<Response> {
   if (!settings.key) return Response.json({ ok: false, code: "ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED" }, { status: 400, headers: noStoreHeaders() });
   const history: HistoryItem[] = [{ role: "user", content: "Reply with the single word: ready" }];
-  let url = settings.url;
-  let style: Style = /\/responses$/.test(url) ? "responses" : "chat";
+  const exact: ModelSettings = { ...settings, fallback: null };
+  let url = exact.url;
+  let style: Style = styleOfUrl(url);
   const started = Date.now();
-  let answer = await askProvider(url, settings, style, history);
+  let answer = await askProvider(url, exact, style, history, 45000, true);
   if (answer.failure && style === "chat" && /responses/i.test(answer.failure.detail)) {
     style = "responses";
     url = url.replace(/\/chat\/completions$/, "/responses");
-    answer = await askProvider(url, settings, style, history);
+    answer = await askProvider(url, { ...exact, url }, style, history, 45000, true);
   }
   const ms = Date.now() - started;
-  if (answer.failure) return Response.json({ ok: false, code: answer.failure.code, detail: answer.failure.detail, ms }, { status: 200, headers: noStoreHeaders() });
-  return Response.json({ ok: true, ms, reply: String((answer.turn as Turn).text || "").trim().slice(0, 80), style }, { headers: noStoreHeaders() });
+  if (answer.failure) return Response.json({ ok: false, code: answer.failure.code, detail: answer.failure.detail, ms, model: exact.model, provider: exact.provider || presetForUrl(url)?.id || "custom", style }, { status: 200, headers: noStoreHeaders() });
+  return Response.json({
+    ok: true, ms,
+    reply: String((answer.turn as Turn).text || "").trim().slice(0, 80),
+    style, model: exact.model,
+    provider: exact.provider || presetForUrl(url)?.id || "custom",
+  }, { headers: noStoreHeaders() });
+}
+
+/** Resolve a panel slot (saved or supplied) into testable settings. */
+export async function panelSlotSettings(body: Record<string, unknown>): Promise<ModelSettings | null> {
+  const config = await readSchoolModelConfig();
+  const scope = body.scope === "proprietor" ? "proprietor" : "staff";
+  const slotName = body.slot === "fallback" ? "fallback" : "primary";
+  const saved = (scope === "proprietor" ? config?.proprietor : config?.staff)?.[slotName] || null;
+  const supplied = body.settings && typeof body.settings === "object"
+    ? body.settings as Record<string, unknown> : body;
+  const model = String(supplied.model || saved?.model || "").trim().slice(0, 120);
+  const urlRaw = supplied.url || supplied.provider_url || saved?.url || "";
+  const url = readProviderUrl(urlRaw);
+  const key = String(supplied.key || supplied.provider_key || "").trim() || saved?.key || "";
+  if (!model || !url || !key) return null;
+  const provider = String(supplied.provider || saved?.provider || presetForUrl(url)?.id || "custom");
+  return {
+    key, url, model,
+    label: String(supplied.label || saved?.label || model),
+    effort: ["low", "medium", "high"].includes(String(supplied.effort || saved?.effort || ""))
+      ? String(supplied.effort || saved?.effort) : undefined,
+    provider,
+    userAgent: String(supplied.user_agent || saved?.user_agent || presetById(provider)?.userAgent || "") || undefined,
+    fallback: null,
+  };
 }
 
 export async function approve(token: string, current: CurrentSession, reason = "") {
@@ -2919,6 +3117,8 @@ export async function GET(request: NextRequest) {
       default_model: schoolModel?.model || DEFAULT_MODEL,
       default_url: DEEPSEEK_BASE,
       shared_model: schoolModel,
+      model_config: (savedSchool as Record<string, unknown> | null)?.config_public || null,
+      model_presets: PROVIDER_PRESETS,
       is_admin: authorityIsAdmin(current.context),
       is_owner: ownerAccount(person, current.context),
       person: { id: person.staff_id || person.person_id || current.id, full_name: person.full_name || "Proprietor" },
@@ -3226,6 +3426,35 @@ export async function POST(request: NextRequest) {
       return Response.json(await saveCardConfig(current, body), { headers: noStoreHeaders() });
     }
 
+    if (body.action === "model_config_read") {
+      const config = await readSchoolModelConfig();
+      return Response.json({
+        ok: true,
+        config: publicModelConfig(config),
+        presets: PROVIDER_PRESETS,
+        usage_summary: await modelUsageSummary(),
+        is_admin: isAdmin,
+        is_owner: ownerAccount((current.context.person || {}) as Record<string, unknown>, current.context),
+      }, { headers: noStoreHeaders() });
+    }
+
+    if (body.action === "model_config_save") {
+      if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
+      return Response.json(await saveSchoolModelConfig(current, body), { headers: noStoreHeaders() });
+    }
+
+    if (body.action === "model_config_test" || body.action === "model_config_models") {
+      if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
+      const slot = await panelSlotSettings(body);
+      if (!slot) {
+        return Response.json(
+          { ok: false, code: "ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED", detail: "Add a model, endpoint and key first (a blank key keeps the saved one)." },
+          { status: 200, headers: noStoreHeaders() },
+        );
+      }
+      return body.action === "model_config_test" ? testConnection(slot) : listModels(slot);
+    }
+
     if (body.action === "share_model") {
       if (!isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
       return Response.json(await saveSchoolModel(current, body), { headers: noStoreHeaders() });
@@ -3248,7 +3477,7 @@ export async function POST(request: NextRequest) {
     const anotherHost = Boolean(suppliedUrl) && hostOfUrl(suppliedUrl) !== hostOfUrl(PROVIDER_URL);
     // The model the developer picked for the school, key included. A non-admin
     // account always answers through it, so the proprietor does not need a key.
-    const school = schoolModelSettings(await readSchoolModel(true));
+    const school = schoolModelSettings(await readSchoolModel(true), "proprietor");
     const settings: ModelSettings = isAdmin
       ? {
           key: suppliedKey || (anotherHost ? "" : school?.key || DEEPSEEK_KEY || GATEWAY_KEY),
@@ -3256,6 +3485,10 @@ export async function POST(request: NextRequest) {
           model: suppliedModel || school?.model || DEFAULT_MODEL,
           label: suppliedModel || school?.model || DEFAULT_MODEL,
           effort: effort || school?.effort,
+          provider: school?.provider,
+          userAgent: school?.userAgent,
+          // A supplied primary still fails over to the saved fallback.
+          fallback: school?.fallback || null,
         }
       : school
         ? { ...school }
@@ -3294,12 +3527,12 @@ export async function POST(request: NextRequest) {
       // kicked here and again by the cron if this one never lands.
       // A job that answers on the school model carries the flag, not the key;
       // the worker reads the key from the server when it runs.
-      const usesSchoolModel = !isAdmin && Boolean(school);
+      const usesSchoolModel = Boolean(school) && !suppliedKey;
       const created = await callPrivilegedRpc<Record<string, unknown>>("school_assistant_job_enqueue", {
         p_session_id: current.id,
         p_session_secret: current.secret,
         p_job_id: jobId,
-        p_payload: { messages, settings: { url: usesSchoolModel ? "" : settings.url, model: settings.model, effort: settings.effort, key: usesSchoolModel ? "" : settings.key }, shared: usesSchoolModel, test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret, person_id: personId },
+        p_payload: { messages, settings: { url: usesSchoolModel ? "" : settings.url, model: settings.model, effort: settings.effort, key: usesSchoolModel ? "" : settings.key }, shared: usesSchoolModel, model_scope: "proprietor", test: isTestRun, started_at: startedAt, session_id: current.id, session_secret: current.secret, person_id: personId },
         p_thread_id: threadId || null,
       });
       if (!created?.ok) {

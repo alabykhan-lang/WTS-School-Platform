@@ -4,10 +4,11 @@ import { callPrivilegedRpc, IdentityApiError, isSameOrigin, noStoreHeaders, resu
 import { workspaceSessionFromRequest } from "../workspace-session/_lib";
 import {
   cardDocument, cardLabel, classKeyOf, DEEPSEEK_KEY, DEFAULT_MODEL,
-  GATEWAY_KEY, pendingSummary, PROVIDER_URL, readSchoolModel,
+  GATEWAY_KEY, pendingSummary, PROVIDER_URL, readSchoolModel, recordModelUse,
   runTool as engineRunTool, schoolModelSettings, slim, verifyWrite,
   type CurrentSession,
 } from "../assistant/engine";
+import { askWithFailover, type ModelSettings } from "../assistant/model-config";
 import {
   allowedToolNames, ATTENDANCE_READ_RPCS, ATTENDANCE_WRITE_RPCS,
   compassSubjectAllowed, EXAM_MANAGE_ACTIONS, examDraftAnswerKey,
@@ -743,28 +744,31 @@ async function runTool(
 
 type ChatMessage = { role: string; content?: string | null; tool_calls?: unknown[]; tool_call_id?: string };
 
-async function askModel(messages: ChatMessage[], context: StaffContext) {
-  const school = schoolModelSettings(await readSchoolModel(true));
-  const settings = school || {
+async function askModel(messages: ChatMessage[], context: StaffContext, session?: Session) {
+  const school = schoolModelSettings(await readSchoolModel(true), "staff");
+  const settings: ModelSettings = school || {
     key: DEEPSEEK_KEY || GATEWAY_KEY,
     url: PROVIDER_URL,
     model: DEFAULT_MODEL,
     label: DEFAULT_MODEL,
-    effort: undefined as string | undefined,
+    effort: undefined,
   };
   if (!settings.key) throw new IdentityApiError("ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED", 503);
   const tools = toolDefinitionsFor(context);
-  const responsesStyle = /\/responses$/.test(settings.url);
-  const body = responsesStyle
-    ? {
-        model: settings.model,
+  // Same provider client as the proprietor assistant: Responses endpoints
+  // stream (stream:true, SSE parsed back into text + tool calls), and a
+  // 429/5xx/timeout on the primary fails over to the saved fallback.
+  const result = await askWithFailover(settings, (style, slot) => {
+    if (style === "responses") {
+      return {
         input: messages.flatMap((m): Record<string, unknown>[] => {
           if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: m.content || "" }];
           if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) {
-            return (m.tool_calls as Record<string, unknown>[]).map((call) => {
+            const calls = (m.tool_calls as Record<string, unknown>[]).map((call) => {
               const fn = (call.function || {}) as Record<string, unknown>;
               return { type: "function_call", call_id: String(call.id || ""), name: String(fn.name || ""), arguments: String(fn.arguments || "{}") };
             });
+            return m.content ? [{ role: "assistant", content: m.content }, ...calls] : calls;
           }
           return [{ role: m.role, content: m.content || "" }];
         }),
@@ -775,48 +779,34 @@ async function askModel(messages: ChatMessage[], context: StaffContext) {
           })),
           tool_choice: "auto",
         } : {}),
-        stream: false, store: false,
-      }
-    : {
-        model: settings.model,
-        temperature: 0.2,
-        messages,
-        ...(tools.length ? { tools, tool_choice: "auto" } : {}),
+        ...(slot.effort ? { reasoning: { effort: slot.effort } } : {}),
+        stream: true, store: false,
       };
-  const response = await fetch(settings.url, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${settings.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-    signal: AbortSignal.timeout(60000),
-  });
-  const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!response.ok || !payload) throw new IdentityApiError("ASSISTANT_MODEL_REQUEST_FAILED", 502);
-  if (responsesStyle) {
-    const output = Array.isArray(payload.output) ? (payload.output as Record<string, unknown>[]) : [];
-    let text = typeof payload.output_text === "string" ? payload.output_text : "";
-    const calls: Record<string, unknown>[] = [];
-    for (const item of output) {
-      if (item.type === "message" && Array.isArray(item.content)) {
-        for (const part of item.content as Record<string, unknown>[]) {
-          if (part.type === "output_text" && typeof part.text === "string") text += part.text;
-        }
-      }
-      if (item.type === "function_call") {
-        calls.push({
-          id: String(item.call_id || item.id || ""),
-          type: "function",
-          function: { name: String(item.name || ""), arguments: String(item.arguments || "{}") },
-        });
-      }
     }
-    if (!text && !calls.length) throw new IdentityApiError("ASSISTANT_MODEL_INVALID_RESPONSE", 502);
-    return { content: text || null, tool_calls: calls };
+    return {
+      temperature: 0.2,
+      messages,
+      ...(tools.length ? { tools, tool_choice: "auto" } : {}),
+      ...(slot.effort ? { reasoning_effort: slot.effort } : {}),
+    };
+  }, 60000);
+  if (session) void recordModelUse(session, "staff", result.attempts);
+  if ("failure" in result) {
+    throw new IdentityApiError(result.failure.code, result.failure.status >= 400 ? result.failure.status : 502);
   }
-  const choices = Array.isArray(payload.choices) ? payload.choices : [];
-  const message = (choices[0] as Record<string, unknown> | undefined)?.message as Record<string, unknown> | undefined;
-  if (!message) throw new IdentityApiError("ASSISTANT_MODEL_INVALID_RESPONSE", 502);
-  return message;
+  const turn = result.turn;
+  if (!turn.text && !turn.calls.length) throw new IdentityApiError("ASSISTANT_MODEL_INVALID_RESPONSE", 502);
+  return {
+    content: turn.text || null,
+    tool_calls: turn.calls.map((call) => ({
+      id: call.id,
+      type: "function",
+      function: { name: call.name, arguments: call.args },
+      ...(call.extra ? { extra_content: call.extra } : {}),
+    })),
+    usage: turn.usage,
+    model: result.settings.model,
+  };
 }
 
 /* ---------- confirmed write execution (single-use approval) ---------- */
@@ -1317,7 +1307,7 @@ export async function POST(request: NextRequest) {
     let approval: Record<string, unknown> | undefined;
     let document: Record<string, unknown> | undefined;
     for (let round = 0; round < 6; round += 1) {
-      const message = await askModel(messages, context);
+      const message = await askModel(messages, context, current);
       const calls = Array.isArray(message.tool_calls) ? (message.tool_calls as Record<string, unknown>[]) : [];
       if (!calls.length) {
         const text = typeof message.content === "string" && message.content.trim()

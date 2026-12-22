@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ModelConfigPanel } from "./ModelConfigPanel";
 
 type CardDoc = { student: string; classKey: string; term: string; session: string; name?: string };
 /** One small mark for the kind of file that rides on a message. */
@@ -109,6 +110,8 @@ type Stored = {
 };
 
 const PROVIDERS = [
+  { id: "openminds", label: "OpenMinds", url: "https://openminds.one/v1/responses" },
+  { id: "fosta", label: "Fosta", url: "https://codex.fosta.app/v1/responses" },
   { id: "yeta", label: "Yeta", url: "https://platform.yeta.ai/v1" },
   { id: "xingchiapi", label: "Xingchiapi", url: "https://api.xingchiapi.com/v1/responses" },
   { id: "deepseek", label: "DeepSeek", url: "https://api.deepseek.com" },
@@ -135,7 +138,8 @@ function inferProvider(modelId: string, url?: string): { providerId: string; url
   }
   const id = modelId.toLowerCase();
   if (id.includes("gemini")) return { providerId: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" };
-  if (id.includes("gpt-6.1") || id.includes("sol") || id.includes("xingchi")) return { providerId: "xingchiapi", url: "https://api.xingchiapi.com/v1/responses" };
+  if (id.includes("xingchi")) return { providerId: "xingchiapi", url: "https://api.xingchiapi.com/v1/responses" };
+  if (id.includes("gpt-6.1") || id.includes("sol")) return { providerId: "openminds", url: "https://openminds.one/v1/responses" };
   if (id.includes("deepseek")) return { providerId: "yeta", url: "https://platform.yeta.ai/v1" };
   return { providerId: "other", url: url || DEFAULT_URL };
 }
@@ -1980,6 +1984,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <button type="button" className="assistantGhost" onClick={backToChat}>← Back to chat</button>
         <button type="button" className="assistantGhost" onClick={() => openTab("usage")}>Usage</button>
       </div>
+      {config.is_owner && <div className="assistantCard"><ModelConfigPanel /></div>}
       <div className="assistantCard">
         <h2>Your models</h2>
         <p>{config.is_owner ? "Every answer comes through the model with the green dot. The model you pick is used by every account, including the proprietor's." : "Every answer comes through the model with the green dot."}</p>

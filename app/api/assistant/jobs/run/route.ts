@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     };
     // A proprietor job does not carry the key; read the school model instead.
     if (payload.shared === true) {
-      const shared = schoolModelSettings(await readSchoolModel(true));
+      const shared = schoolModelSettings(await readSchoolModel(true), "proprietor");
       if (shared) settings = { ...shared };
     }
     const messages = Array.isArray(payload.messages) ? payload.messages as Record<string, unknown>[] : [];

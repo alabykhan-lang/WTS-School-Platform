@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { ModelConfigPanel } from "./ModelConfigPanel";
 
 type Policy = { enabled: boolean; reads_enabled: boolean; writes_enabled: boolean; daily_cap: number };
 type Override = { enabled: boolean | null; reads_enabled: boolean | null; writes_enabled: boolean | null; daily_cap: number | null };
@@ -372,6 +373,7 @@ export function StaffAssistantClient({
           <p>{policy?.writes_enabled ? "Any change needs your confirmation first." : "Changes are off for your account. Your assistant can still help with questions."} {context.usage ? `Today: ${context.usage.used_today} of ${context.usage.daily_cap}.` : ""}</p>
           {context.is_management && <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>{showConfig ? "Hide management settings" : "Management settings"}</button>}
           {showConfig && config && <section className="sa-card sa-config" aria-label="Assistant management settings">
+            <ModelConfigPanel />
             <h2>Default for all staff</h2>
             <p>New accounts inherit this default. Proposed changes still need confirmation.</p>
             {config.default && <OverrideEditor title="Default for all staff" initial={config.default} onSave={(p) => saveConfig("default", "", { enabled: p.enabled ?? true, reads_enabled: p.reads_enabled ?? true, writes_enabled: p.writes_enabled ?? false, daily_cap: p.daily_cap ?? 30 })} />}
@@ -413,6 +415,7 @@ export function StaffAssistantClient({
 
       {showConfig && config && (
         <section className="sa-card sa-config" aria-label="Assistant configuration">
+          <ModelConfigPanel />
           <h2>Management default</h2>
           <p>Every account, including new accounts, inherits this unless a role or account override below says otherwise. Defaults: reads on, writes off.</p>
           {config.default && (
