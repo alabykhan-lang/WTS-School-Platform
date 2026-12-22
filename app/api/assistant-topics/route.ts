@@ -47,8 +47,8 @@ export async function POST(request: NextRequest) {
       }
       clean = { id, title: topic.title.trim().slice(0, 100), archived: topic.archived === true, messages };
     } else if (!list && action !== "delete") return invalid();
-    const result = await callPrivilegedRpc<{ok: boolean}>("assistant_topics_api", {
-      p_session_id: session.id, p_surface: surface, p_owner: list ? null : owner,
+    const result = await callPrivilegedRpc<{ok: boolean}>("assistant_topics_session", {
+      p_session_id: session.id, p_session_secret: session.secret, p_surface: surface, p_owner: list ? null : owner,
       p_id: list ? null : id, p_revision: list ? null : revision ?? null, p_topic: clean,
     });
     return json({ ...result, person }, result.ok ? 200 : 409);
