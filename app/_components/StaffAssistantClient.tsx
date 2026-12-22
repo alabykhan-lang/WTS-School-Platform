@@ -23,8 +23,16 @@ type Context = {
   term?: string | null;
   tools?: string[];
 };
-type Approval = { token: string; label: string; status: string };
-type Message = { role: "user" | "assistant"; content: string; approval?: Approval; done?: string };
+type Approval = { token: string; label: string; summary?: string; status?: string; oldStatus?: string; kind?: string; scope?: string; key?: string; before?: unknown; policy?: Record<string, unknown> };
+type ReportDocument = { student: string; classKey: string; term: string; session: string; name: string };
+type ExamDraft = {
+  id: string; slot_label: string; title: string; category: string;
+  status: string; version: number; total_marks: number; question_count: number;
+  content_hash: string; submission_version?: number | null; last_error?: string | null;
+  questions?: Array<{ prompt: string; marks: number; compassWeek: number; topic: string; answer: string }>;
+  answer_key?: string; submitted_text?: string; instructions?: string;
+};
+type Message = { role: "user" | "assistant"; content: string; approval?: Approval; done?: string; document?: ReportDocument };
 type Config = {
   ok: boolean;
   default?: Policy;
@@ -36,18 +44,49 @@ type Config = {
 const TOOL_LABELS: Record<string, string> = {
   my_profile: "My profile",
   my_allocations: "My allocations",
+  my_duties: "My duties and entry status",
+  my_exam_slots: "My exam slots",
+  my_compass_pdf: "Download my Compass PDF",
+  my_finance_detail: "My scoped finance detail",
   my_teaching_compass: "My Teaching Compass",
   my_notices: "My notices",
   my_scores_summary: "My scores summary",
   my_finance_summary: "My site finance summary",
+  portal_results_read: "Results Portal (my access)",
+  portal_results_history: "Past terms and sessions",
+  portal_class_analysis: "Class analysis",
+  portal_registry_read: "Central Registry (my scope)",
+  portal_attendance_read: "Attendance (my grant)",
+  portal_notification_read: "Notifications (my grant)",
+  report_card: "Report cards (if permitted)",
+  exam_dashboard: "Exam collation dashboard",
+  exam_submission_detail: "Exam submission detail",
+  exam_draft_list: "My exam drafts",
+  exam_draft_read: "Read my exam draft",
+  exam_setup: "Exam collation setup (management)",
+  assistant_config_read: "Assistant policy (management)",
   compass_set_progress: "Teaching Compass progress (confirm first)",
+  mark_my_notice_read: "Mark my notice read (confirm first)",
+  portal_results_write: "Results entry (confirm first)",
+  portal_registry_write: "Registry changes (confirm first)",
+  portal_attendance_write: "Attendance changes (confirm first)",
+  portal_notification_write: "Notification sends (confirm first)",
+  exam_manage: "Exam collation management (confirm first)",
+  exam_draft_save: "Save exam/CA draft (confirm first)",
+  finance_record_payment: "Record payment (confirm first)",
+  finance_record_reversal: "Record reversal (confirm first)",
+  finance_record_money_out: "Record money out (confirm first)",
+  finance_admin: "Finance settings (confirm first)",
+  assistant_config_save: "Assistant policy change (confirm first)",
 };
 
 const STARTERS = [
-  "What are my allocations this term?",
+  "What duties and score-entry slots are open for me this term?",
+  "Which exam collation slots are assigned to me?",
   "Show my Teaching Compass subjects and progress",
   "Any new notices for me?",
   "Summarise my scores for my subjects",
+  "Help me draft a CA for one of my subjects from its Teaching Compass weeks",
 ];
 
 function friendly(code?: string) {
@@ -90,7 +129,7 @@ function TriSelect({ value, onChange, label }: { value: boolean | null; onChange
 function OverrideEditor({ title, initial, onSave }: {
   title: string;
   initial: Override;
-  onSave: (policy: Override) => Promise<void>;
+  onSave: (policy: Override) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<Override>(initial);
   const [saving, setSaving] = useState(false);
@@ -110,8 +149,8 @@ function OverrideEditor({ title, initial, onSave }: {
         </label>
         <button type="button" className="sa-btn" disabled={saving} onClick={async () => {
           setSaving(true); setSaved(false);
-          await onSave(draft);
-          setSaving(false); setSaved(true);
+          const proposed = await onSave(draft);
+          setSaving(false); setSaved(proposed);
         }}>{saving ? "Saving…" : saved ? "Saved" : "Save"}</button>
       </div>
     </div>
@@ -125,6 +164,9 @@ export function StaffAssistantClient() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
+  const [drafts, setDrafts] = useState<ExamDraft[]>([]);
+  const [openDraft, setOpenDraft] = useState<ExamDraft | null>(null);
+  const [draftBusy, setDraftBusy] = useState("");
   const [showConfig, setShowConfig] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -139,6 +181,13 @@ export function StaffAssistantClient() {
   }, []);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+
+  async function loadDrafts() {
+    const { payload } = await post({ action: "exam_drafts_list" }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    if (payload.ok && Array.isArray(payload.drafts)) setDrafts(payload.drafts as ExamDraft[]);
+  }
+
+  useEffect(() => { if (context) void loadDrafts(); }, [context?.person?.full_name]);
 
   async function send(text: string) {
     const trimmed = text.trim();
@@ -158,6 +207,7 @@ export function StaffAssistantClient() {
       role: "assistant",
       content: payload.ok ? String(payload.text || "") : friendly(String(payload.code || "")),
       approval: payload.ok && payload.approval ? (payload.approval as Approval) : undefined,
+      document: payload.ok && payload.document ? (payload.document as ReportDocument) : undefined,
     }]);
   }
 
@@ -166,9 +216,66 @@ export function StaffAssistantClient() {
     const { payload } = await post({ approval_token: approval.token })
       .catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
     setBusy(false);
+    if (payload.ok && approval.scope) {
+      const refreshed = await post({ action: "config_read" }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+      if (refreshed.payload.ok) setConfig(refreshed.payload as Config);
+      if (approval.scope === "default" && payload.read_back) {
+        const next = payload.read_back as Policy;
+        setContext((value) => value ? { ...value, policy: next } : value);
+      }
+    }
+    if (payload.ok) void loadDrafts();
     setMessages((current) => current.map((m, i) => i === index
-      ? { ...m, approval: undefined, done: payload.ok ? `Saved: ${approval.label} is now ${approval.status.replace("_", " ")}.` : "That could not be saved. Please try again from Teaching Compass." }
+      ? { ...m, approval: undefined, done: payload.ok
+        ? approval.scope
+          ? `Saved: ${approval.label}. Verified from the policy record.`
+          : approval.kind === "exam_draft_save"
+            ? "Draft saved. Review it in My exam drafts below, approve it yourself, then submit it yourself — nothing has been submitted yet."
+            : `Saved and verified: ${approval.summary || approval.label}`
+        : `That could not be saved or verified. ${String(payload.code || "Please review the current setting and try again.")}` }
       : m));
+  }
+
+  async function viewDraft(draft: ExamDraft) {
+    setDraftBusy(draft.id);
+    const { payload } = await post({ action: "exam_draft_read", draftId: draft.id })
+      .catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    setDraftBusy("");
+    if (payload.ok && payload.draft) setOpenDraft(payload.draft as ExamDraft);
+  }
+
+  async function approveDraft(draft: ExamDraft) {
+    setDraftBusy(draft.id);
+    const { payload } = await post({
+      action: "exam_draft_approve", draftId: draft.id, contentHash: draft.content_hash,
+    }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    setDraftBusy("");
+    setMessages((current) => [...current, {
+      role: "assistant",
+      content: payload.ok
+        ? `Approved by you: "${draft.title}". It is still not submitted — tap Submit in My exam drafts when you are ready.`
+        : `That draft could not be approved (${String(payload.code || "please review it again")}). Nothing was submitted.`,
+    }]);
+    void loadDrafts();
+    if (payload.ok) void viewDraft(draft);
+  }
+
+  async function submitDraft(draft: ExamDraft) {
+    setDraftBusy(draft.id);
+    const { payload } = await post({
+      action: "exam_draft_submit", draftId: draft.id,
+      idempotencyKey: `${draft.id}:${draft.content_hash}`,
+    }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    setDraftBusy("");
+    setMessages((current) => [...current, {
+      role: "assistant",
+      content: payload.ok
+        ? payload.already_submitted
+          ? `"${draft.title}" was already submitted to Examination Collation — no second copy was created.`
+          : `Submitted by you to Examination Collation: "${draft.title}" (version ${String(payload.submission_version || 1)}${payload.late ? ", marked late" : ""}). The answer key stayed with your draft.`
+        : `Submission was refused (${String(payload.code || "try again")}). Your approved draft is unchanged.`,
+    }]);
+    void loadDrafts();
   }
 
   async function loadConfig() {
@@ -178,8 +285,18 @@ export function StaffAssistantClient() {
     if (payload.ok) setConfig(payload as Config);
   }
 
-  async function saveConfig(scope: string, key: string, policy: Override | Policy) {
-    await post({ action: "config_save", scope, key, policy });
+  async function saveConfig(scope: string, key: string, policy: Override | Policy): Promise<boolean> {
+    const { payload } = await post({ action: "config_save", scope, key, policy });
+    if (payload.ok && payload.approval) {
+      setMessages((current) => [...current, {
+        role: "assistant",
+        content: `Review ${scope}${key ? ` ${key}` : ""}: ${JSON.stringify((payload.approval as Approval).before ?? "inherited / none")} → ${JSON.stringify((payload.approval as Approval).policy || {})}. Nothing changes until you confirm.`,
+        approval: payload.approval as Approval,
+      }]);
+      return false;
+    }
+    setMessages((current) => [...current, { role: "assistant", content: friendly(String(payload.code || "")) }]);
+    return false;
   }
 
   if (error) {
@@ -220,7 +337,7 @@ export function StaffAssistantClient() {
         </div>
         <p className="sa-scope">
           This assistant only sees your own account: {(context.tools || []).map((t) => TOOL_LABELS[t] || t).join(" · ") || "nothing right now"}.
-          {policy && !policy.writes_enabled && !context.is_management ? " Writes are off by management default." : ""}
+          {policy && !policy.writes_enabled && !context.is_management ? " Writes are off by management default; reads and general questions still work." : " Every change needs your confirmation tap first."}
           {context.is_management ? <> Management: your full <Link href="/assistant">School Assistant</Link> is unchanged.</> : null}
         </p>
         {context.is_management && (
@@ -261,10 +378,53 @@ export function StaffAssistantClient() {
         </section>
       )}
 
+      {drafts.length > 0 && (
+        <section className="sa-card" aria-label="My exam drafts">
+          <h2>My exam drafts</h2>
+          <p className="sa-sub">Drafts are private to you. Only you can approve a draft, and only you can submit it. The answer key never enters the submitted paper.</p>
+          {drafts.map((draft) => (
+            <div key={draft.id} className="sa-config-row">
+              <strong>{draft.title}</strong>
+              <span className="sa-sub">
+                {draft.slot_label} · {draft.question_count} questions · {draft.total_marks} marks · v{draft.version} · {draft.status}
+                {draft.status === "submitted" && draft.submission_version ? ` (collation version ${draft.submission_version})` : ""}
+                {draft.last_error ? ` · last error: ${draft.last_error}` : ""}
+              </span>
+              <div>
+                <button type="button" className="sa-btn sa-btn-ghost" disabled={draftBusy === draft.id}
+                  onClick={() => void viewDraft(draft)}>Review</button>
+                {draft.status === "draft" && (
+                  <button type="button" className="sa-btn" disabled={draftBusy === draft.id}
+                    onClick={() => void approveDraft(draft)}>Approve (my decision)</button>
+                )}
+                {draft.status === "approved" && (
+                  <button type="button" className="sa-btn" disabled={draftBusy === draft.id}
+                    onClick={() => void submitDraft(draft)}>Submit to collation</button>
+                )}
+              </div>
+              {openDraft?.id === draft.id && (
+                <div>
+                  {openDraft.instructions ? <p>{openDraft.instructions}</p> : null}
+                  <ol>
+                    {(openDraft.questions || []).map((q, i) => (
+                      <li key={i}>{q.prompt} ({q.marks} marks) — Compass Week {q.compassWeek}: {q.topic}</li>
+                    ))}
+                  </ol>
+                  <details>
+                    <summary>Answer key (private, not submitted)</summary>
+                    <pre>{openDraft.answer_key}</pre>
+                  </details>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="sa-chat" aria-label="Assistant chat">
         {messages.length === 0 && (
           <div className="sa-starters">
-            <p>Ask about your own classes, subjects, notices{context.finance?.site ? ", site finance" : ""} or scores.</p>
+            <p>Ask anything — general questions, or your own classes, subjects, notices{context.finance?.site ? ", site finance" : ""}, scores, attendance or exam drafts. I can only use what your account itself may use.</p>
             {STARTERS.map((starter) => (
               <button key={starter} type="button" className="sa-starter" disabled={Boolean(disabled)}
                 onClick={() => void send(starter)}>{starter}</button>
@@ -277,7 +437,7 @@ export function StaffAssistantClient() {
             {message.approval && (
               <div className="sa-approval">
                 <strong>Confirm before saving</strong>
-                <span>{message.approval.label} → {message.approval.status.replace("_", " ")}</span>
+                <span>{message.approval.summary || message.approval.label}</span>
                 <div>
                   <button type="button" className="sa-btn" disabled={busy}
                     onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
@@ -285,6 +445,13 @@ export function StaffAssistantClient() {
                     onClick={() => setMessages((current) => current.map((m, i) => i === index ? { ...m, approval: undefined, done: "Cancelled. Nothing was saved." } : m))}>Cancel</button>
                 </div>
               </div>
+            )}
+            {message.document && (
+              <p className="sa-done">
+                <a className="sa-btn" href={`/api/staff-assistant?card=${encodeURIComponent(message.document.student)}&class=${encodeURIComponent(message.document.classKey)}&term=${encodeURIComponent(message.document.term)}&session=${encodeURIComponent(message.document.session)}&format=pdf`}>
+                  Download report card — {message.document.name}
+                </a>
+              </p>
             )}
             {message.done && <p className="sa-done">{message.done}</p>}
           </div>
@@ -299,7 +466,7 @@ export function StaffAssistantClient() {
         <form className="sa-composer" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label className="sr-only" htmlFor="sa-input">Message your assistant</label>
           <textarea id="sa-input" value={input} rows={2} maxLength={4000}
-            placeholder="Ask about your classes, subjects, notices or scores…"
+            placeholder="Ask anything, or about your classes, scores, finance or exam drafts…"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }} />
           <button type="submit" className="sa-btn" disabled={busy || !input.trim()}>Send</button>
