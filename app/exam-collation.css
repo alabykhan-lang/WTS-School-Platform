@@ -318,3 +318,15 @@
   .ex-sec-card { padding: 8px 9px; }
   .ex-sec-card strong { font-size: 17px; }
 }
+
+.ex-group details summary { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--navy); list-style: none; }
+.ex-group details summary::-webkit-details-marker { display: none; }
+.ex-group details summary span { font-size: 11px; color: var(--muted); font-weight: 600; }
+.ex-group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ex-group-download { display: inline-flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ex-group-download .ex-btn { min-height: 42px; }
+.ex-group-download small { font-size: 10px; color: var(--muted); line-height: 1.4; }
+@media (max-width: 640px) {
+  .ex-group-actions { flex-direction: column; }
+  .ex-group-download .ex-btn { width: 100%; justify-content: center; }
+}

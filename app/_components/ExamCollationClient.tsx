@@ -313,7 +313,7 @@ export function ExamCollationClient() {
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
-  const [extracting, setExtracting] = useState(false);
+  const [extracting, setExtracting] = useState("");
 
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [setupLoading, setSetupLoading] = useState(false);
@@ -563,24 +563,26 @@ export function ExamCollationClient() {
     } finally { setVetBusy(""); }
   }
 
-  async function downloadExtraction() {
+  async function downloadExtraction(level?: string, group?: "CA" | "Exam") {
+    const key = level && group ? `${level}:${group}` : "zip";
     if (extracting) return;
-    setExtracting(true);
+    setExtracting(key);
     try {
-      const response = await fetch("/api/exams/extract", noStoreFetch);
+      const query = level && group ? `?level=${encodeURIComponent(level)}&group=${group}` : "";
+      const response = await fetch(`/api/exams/extract${query}`, noStoreFetch);
       if (response.status === 401) { setSessionRequired(true); return; }
       if (!response.ok) throw new Error("EXTRACTION_FAILED");
       const blob = await response.blob();
       const disposition = response.headers.get("Content-Disposition") || "";
       const match = /filename="([^"]+)"/.exec(disposition);
-      const name = match?.[1] || "WTS-Exam-Collation.zip";
+      const name = match?.[1] || (level && group ? `WTS-${level}-${group}.docx` : "WTS-Exam-Collation.zip");
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url; anchor.download = name; document.body.appendChild(anchor); anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      notify("Grouped Word documents downloaded.");
+      notify(level && group ? `${name} downloaded.` : "Grouped Word documents downloaded.");
     } catch { notify(errorText("EXTRACTION_FAILED"), true); }
-    finally { setExtracting(false); }
+    finally { setExtracting(""); }
   }
 
   async function saveDeadline(category: Cat) {
@@ -1255,23 +1257,48 @@ export function ExamCollationClient() {
                         <div><h2 style={{ fontSize: 16 }}>Grouped Word documents ({previewGroupCount} files)</h2><p>{preview.academic_session} · {preview.term}. Primary (Creche–Primary 5) Exam only; JSS 1–SS 3 CA and Exam. Each document contains its own cover, index and subject sections.</p></div>
                       </div>
                       <div className="ex-group-grid">
-                        {Object.keys(preview.warnings.groups || {}).map((level) => {
-                          const group = preview.warnings.groups[level];
+                        {Object.keys(preview.warnings.groups || {}).map((levelKey) => {
+                          const group = preview.warnings.groups[levelKey];
+                          const level = group.level || levelKey;
                           const caApplicable = group.CA.applicable !== false;
+                          const downloadButton = (catGroup: "CA" | "Exam", stats: GroupStats) => {
+                            const busyKey = `${level}:${catGroup}`;
+                            return (
+                              <span className="ex-group-download" key={catGroup}>
+                                <button
+                                  type="button"
+                                  className="ex-btn ex-btn-ghost ex-btn-small"
+                                  disabled={Boolean(extracting)}
+                                  aria-label={`Download ${group.title} ${catGroup === "CA" ? "CA" : "Exam"} Word document`}
+                                  onClick={() => void downloadExtraction(level, catGroup)}
+                                >
+                                  <Download size={14} aria-hidden />
+                                  {extracting === busyKey ? "Building…" : `Download ${catGroup} (.docx)`}
+                                </button>
+                                {stats.submissions === 0 && <small>0 submitted — document will show no submissions</small>}
+                              </span>
+                            );
+                          };
                           return (
-                            <details key={level} className="ex-group">
-                              <summary>{group.title}<span>{group.CA.submissions + group.Exam.submissions} submitted</span></summary>
-                              {caApplicable
-                                ? <p><strong>CA (CA1 &amp; CA2):</strong> {group.CA.submissions} submitted · {group.CA.missing} missing · {group.CA.pdf} PDF-only · {group.CA.late} late</p>
-                                : <p><strong>CA:</strong> not applicable — Primary submits Exam questions only.</p>}
-                              <p><strong>Exam:</strong> {group.Exam.submissions} submitted · {group.Exam.missing} missing · {group.Exam.pdf} PDF-only · {group.Exam.late} late</p>
-                            </details>
+                            <div key={level} className="ex-group">
+                              <details>
+                                <summary>{group.title}<span>{group.CA.submissions + group.Exam.submissions} submitted</span></summary>
+                                {caApplicable
+                                  ? <p><strong>CA (CA1 &amp; CA2):</strong> {group.CA.submissions} submitted · {group.CA.missing} missing · {group.CA.pdf} PDF-only · {group.CA.late} late</p>
+                                  : <p><strong>CA:</strong> not applicable — Primary submits Exam questions only.</p>}
+                                <p><strong>Exam:</strong> {group.Exam.submissions} submitted · {group.Exam.missing} missing · {group.Exam.pdf} PDF-only · {group.Exam.late} late</p>
+                              </details>
+                              <div className="ex-group-actions">
+                                {caApplicable && downloadButton("CA", group.CA)}
+                                {downloadButton("Exam", group.Exam)}
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
                       <div style={{ marginTop: 12 }}>
-                        <button type="button" className="ex-btn ex-btn-block" onClick={() => void downloadExtraction()} disabled={extracting}>
-                          <Download size={17} aria-hidden /> {extracting ? "Building grouped Word documents…" : "Download grouped Word documents (.zip)"}
+                        <button type="button" className="ex-btn ex-btn-block" onClick={() => void downloadExtraction()} disabled={Boolean(extracting)}>
+                          <Download size={17} aria-hidden /> {extracting === "zip" ? "Building grouped Word documents…" : "Download all grouped Word documents (.zip)"}
                         </button>
                         <p className="ex-muted" style={{ marginTop: 8 }}>The warning list above stays visible before you download. Files are private and streamed after server-side permission checks; every download is recorded in the audit log.</p>
                       </div>

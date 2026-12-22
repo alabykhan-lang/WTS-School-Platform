@@ -199,6 +199,29 @@ async function documentHtml(data: ExamData, level: string, categoryGroup: "CA" |
   </body></html>`;
 }
 
+const DOCX_OPTIONS = {
+  orientation: "portrait",
+  font: "Calibri",
+  fontSize: 22,
+  footer: true,
+  pageNumber: true,
+  margins: { top: 900, right: 900, bottom: 900, left: 900 },
+  table: { row: { cantSplit: true } },
+} as const;
+
+async function buildDocxBuffer(data: ExamData, level: string, catGroup: "CA" | "Exam") {
+  const html = await documentHtml(data, level, catGroup);
+  const output = await htmlToDocx(html, null, { ...DOCX_OPTIONS, title: `WTS ${level} ${catGroup} Collation` });
+  return Buffer.isBuffer(output) ? output : Buffer.from(await (output as Blob).arrayBuffer());
+}
+
+/** One grouped class Word document — the same document the .zip contains. */
+export async function buildCollationDocument(data: ExamData, level: string, catGroup: "CA" | "Exam") {
+  const buffer = await buildDocxBuffer(data, level, catGroup);
+  const safe = (value: string) => value.replace(/[^0-9A-Za-z]+/g, "-").replace(/^-+|-+$/g, "");
+  return { buffer, filename: `WTS-${safe(level)}-${catGroup}-${safe(data.academic_session)}-${safe(data.term)}.docx` };
+}
+
 export async function buildCollationZip(data: ExamData) {
   const zip = new JSZip();
   const model = buildModel(data);
@@ -207,18 +230,7 @@ export async function buildCollationZip(data: ExamData) {
     for (const catGroup of ["CA", "Exam"] as const) {
       // Primary CA documents are removed: Primary submits Exam questions only.
       if (level === "Primary" && catGroup === "CA") continue;
-      const html = await documentHtml(data, level, catGroup);
-      const output = await htmlToDocx(html, null, {
-        orientation: "portrait",
-        font: "Calibri",
-        fontSize: 22,
-        title: `WTS ${level} ${catGroup} Collation`,
-        footer: true,
-        pageNumber: true,
-        margins: { top: 900, right: 900, bottom: 900, left: 900 },
-        table: { row: { cantSplit: true } },
-      });
-      const buffer = Buffer.isBuffer(output) ? output : Buffer.from(await (output as Blob).arrayBuffer());
+      const buffer = await buildDocxBuffer(data, level, catGroup);
       const fileName = `${level}-${catGroup}.docx`;
       zip.file(fileName, buffer);
       included.push(fileName);

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { MessageCircle, X } from "lucide-react";
+import { useVisualViewport } from "./useVisualViewport";
 
 const AssistantPanel = dynamic(
   () => import("./StaffAssistantClient").then((module) => module.StaffAssistantClient),
@@ -19,6 +20,7 @@ export function FloatingStaffAssistant() {
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const draggedRef = useRef(false);
+  useVisualViewport(open);
 
   function verticalBounds(size: number) {
     const safeBottom = document.documentElement.classList.contains("wts-android-webview") ? 48 : 0;

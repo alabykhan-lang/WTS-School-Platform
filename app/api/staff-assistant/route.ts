@@ -10,6 +10,10 @@ import {
 } from "../assistant/engine";
 import { askWithFailover, type ModelSettings } from "../assistant/model-config";
 import {
+  ATTACHMENT_SYSTEM_NOTE, chatContentParts, prepareAttachments, responsesContentParts,
+  type AttachmentInput, type ModelContentPart, type PreparedAttachment,
+} from "./_attachments";
+import {
   allowedToolNames, ATTENDANCE_READ_RPCS, ATTENDANCE_WRITE_RPCS,
   compassSubjectAllowed, EXAM_MANAGE_ACTIONS, examDraftAnswerKey,
   examDraftSubmittedText, FINANCE_ADMIN_ACTIONS, financeDetail,
@@ -742,7 +746,15 @@ async function runTool(
 
 /* ---------- model call (existing school model / env model) ---------- */
 
-type ChatMessage = { role: string; content?: string | null; tool_calls?: unknown[]; tool_call_id?: string };
+type ChatMessage = {
+  role: string;
+  content?: string | ModelContentPart[] | null;
+  tool_calls?: unknown[];
+  tool_call_id?: string;
+  /** Latest user turn only: prepared attachments for vision/file text. */
+  attachments?: PreparedAttachment[];
+  attachmentText?: string;
+};
 
 async function askModel(messages: ChatMessage[], context: StaffContext, session?: Session) {
   const school = schoolModelSettings(await readSchoolModel(true), "staff");
@@ -770,7 +782,10 @@ async function askModel(messages: ChatMessage[], context: StaffContext, session?
             });
             return m.content ? [{ role: "assistant", content: m.content }, ...calls] : calls;
           }
-          return [{ role: m.role, content: m.content || "" }];
+          if (m.role === "user" && m.attachments?.length) {
+            return [{ role: "user", content: responsesContentParts(m.attachmentText || "", m.attachments) }];
+          }
+          return [{ role: m.role, content: typeof m.content === "string" ? m.content : "" }];
         }),
         ...(tools.length ? {
           tools: tools.map((tool) => ({
@@ -785,7 +800,15 @@ async function askModel(messages: ChatMessage[], context: StaffContext, session?
     }
     return {
       temperature: 0.2,
-      messages,
+      messages: messages.map((m) => {
+        if (m.role === "user" && m.attachments?.length) {
+          return { role: "user", content: chatContentParts(m.attachmentText || "", m.attachments) };
+        }
+        const rest: ChatMessage = { ...m };
+        delete rest.attachments;
+        delete rest.attachmentText;
+        return rest;
+      }),
       ...(tools.length ? { tools, tool_choice: "auto" } : {}),
       ...(slot.effort ? { reasoning_effort: slot.effort } : {}),
     };
@@ -1215,7 +1238,32 @@ export async function POST(request: NextRequest) {
     const gate = sessionGate(session);
     if (!gate.ok) return json({ ok: false, code: gate.code }, gate.status);
     const current = session as Session;
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    // Attachments arrive as multipart (payload JSON + files); every other
+    // action stays JSON. Auth above runs first either way.
+    let body: Record<string, unknown> | null = null;
+    let attachmentFiles: AttachmentInput[] = [];
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("multipart/form-data")) {
+      const declared = Number(request.headers.get("content-length") || 0);
+      if (declared > 9 * 1024 * 1024) {
+        return json({ ok: false, code: "ATTACHMENT_TOO_LARGE", message: "Attachments must total no more than 8 MB." }, 413);
+      }
+      const form = await request.formData().catch(() => null);
+      if (!form) return json({ ok: false, code: "STAFF_ASSISTANT_REQUEST_INVALID" }, 400);
+      try { body = JSON.parse(String(form.get("payload") || "")) as Record<string, unknown>; } catch { body = null; }
+      if (!body) return json({ ok: false, code: "STAFF_ASSISTANT_REQUEST_INVALID" }, 400);
+      for (const entry of form.getAll("files")) {
+        if (entry instanceof File) {
+          attachmentFiles.push({
+            name: entry.name || "attachment",
+            size: entry.size,
+            bytes: new Uint8Array(await entry.arrayBuffer()),
+          });
+        }
+      }
+    } else {
+      body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    }
     if (!body) return json({ ok: false, code: "STAFF_ASSISTANT_REQUEST_INVALID" }, 400);
 
     const context = await loadContext(current);
@@ -1289,6 +1337,21 @@ export async function POST(request: NextRequest) {
       return json({ ok: false, code: "STAFF_ASSISTANT_MESSAGE_REQUIRED" }, 400);
     }
 
+    // Validate + extract attachments before metering, so a rejected file
+    // never burns the daily cap and is never silently dropped.
+    let prepared: PreparedAttachment[] = [];
+    if (attachmentFiles.length) {
+      const result = await prepareAttachments(attachmentFiles);
+      if (!result.ok) {
+        await audit(current, "turn_denied", "", { code: result.code, attachments: attachmentFiles.length });
+        return json({ ok: false, code: result.code, message: result.message }, 400);
+      }
+      prepared = result.prepared;
+      const latest = history[history.length - 1];
+      latest.attachments = prepared;
+      latest.attachmentText = typeof latest.content === "string" ? latest.content : "";
+    }
+
     // Per-account daily metering, enforced in the database. Management is
     // recorded but not capped; the Proprietor's full assistant is separate.
     const meter = await rpc<Record<string, unknown>>("staff_assistant_meter", current, {
@@ -1302,18 +1365,43 @@ export async function POST(request: NextRequest) {
       }, 429);
     }
 
-    const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(context) }, ...history];
+    const messages: ChatMessage[] = [{
+      role: "system",
+      content: prepared.length ? `${systemPrompt(context)}\n\n${ATTACHMENT_SYSTEM_NOTE}` : systemPrompt(context),
+    }, ...history];
     const steps: string[] = [];
     let approval: Record<string, unknown> | undefined;
     let document: Record<string, unknown> | undefined;
+    const attachmentAudit = prepared.length
+      ? { attachments: prepared.length, images: prepared.filter((a) => a.kind === "image").length }
+      : {};
     for (let round = 0; round < 6; round += 1) {
-      const message = await askModel(messages, context, current);
+      let message: Awaited<ReturnType<typeof askModel>>;
+      try {
+        message = await askModel(messages, context, current);
+      } catch (caught) {
+        // Provider rejected the turn outright (not auth/quota/rate-limit):
+        // most likely it cannot view images. Say so plainly instead of a
+        // generic error, and never pretend the image was seen.
+        const failure = caught as { code?: string; status?: number };
+        const visionRejected = round === 0
+          && prepared.some((a) => a.kind === "image")
+          && failure.code === "ASSISTANT_MODEL_REQUEST_FAILED";
+        if (!visionRejected) throw caught;
+        await audit(current, "turn", "", { steps, ...attachmentAudit, vision_rejected: true });
+        return json({
+          ok: true,
+          text: "I could not view that image with the current model, so I have not used it and nothing was changed. Please describe what it shows, or attach a smaller JPG/PNG photo or a text file (PDF, DOCX, TXT) and ask again.",
+          steps,
+          usage: { used_today: Number(meter.used_today || 0), daily_cap: policy.daily_cap },
+        });
+      }
       const calls = Array.isArray(message.tool_calls) ? (message.tool_calls as Record<string, unknown>[]) : [];
       if (!calls.length) {
         const text = typeof message.content === "string" && message.content.trim()
           ? message.content
           : "I could not produce a response. Please try again.";
-        await audit(current, "turn", "", { steps });
+        await audit(current, "turn", "", { steps, ...attachmentAudit });
         return json({
           ok: true, text, steps, approval, document,
           usage: { used_today: Number(meter.used_today || 0), daily_cap: policy.daily_cap },
@@ -1333,7 +1421,7 @@ export async function POST(request: NextRequest) {
       }
       if (approval) {
         // Stop at the confirmation card; nothing is written until confirmed.
-        await audit(current, "turn", "", { steps, awaiting_confirmation: true });
+        await audit(current, "turn", "", { steps, ...attachmentAudit, awaiting_confirmation: true });
         return json({
           ok: true,
           text: `Please confirm: ${String(approval.summary || approval.label || "this change")} Nothing is saved until you confirm.`,

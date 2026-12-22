@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ModelConfigPanel } from "./ModelConfigPanel";
+import { useVisualViewport } from "./useVisualViewport";
+import { Paperclip, X, FileText } from "lucide-react";
 
 type Policy = { enabled: boolean; reads_enabled: boolean; writes_enabled: boolean; daily_cap: number };
 type Override = { enabled: boolean | null; reads_enabled: boolean | null; writes_enabled: boolean | null; daily_cap: number | null };
@@ -33,7 +35,8 @@ type ExamDraft = {
   questions?: Array<{ prompt: string; marks: number; compassWeek: number; topic: string; answer: string }>;
   answer_key?: string; submitted_text?: string; instructions?: string;
 };
-type Message = { role: "user" | "assistant"; content: string; approval?: Approval; done?: string; document?: ReportDocument };
+type Attachment = { id: string; file: File; url: string; isImage: boolean };
+type Message = { role: "user" | "assistant"; content: string; approval?: Approval; done?: string; document?: ReportDocument; attachments?: Attachment[] };
 type Config = {
   ok: boolean;
   default?: Policy;
@@ -99,6 +102,10 @@ function friendly(code?: string) {
     STAFF_ASSISTANT_READS_DISABLED: "Management has switched assistant reads off for your account.",
     STAFF_ASSISTANT_DAILY_CAP: "You have reached today's assistant limit. It resets tomorrow.",
     ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school assistant model is not configured yet. Please tell management.",
+    ATTACHMENT_TOO_MANY: "Attach no more than 4 files per message.",
+    ATTACHMENT_TOO_LARGE: "That attachment is too large. Each file must be 4 MB or less, 8 MB in total.",
+    ATTACHMENT_UNSUPPORTED: "That file type is not supported. Attach PNG, JPG, WebP or GIF images, or PDF, DOCX, XLS, XLSX, TXT or CSV files.",
+    ATTACHMENT_UNREADABLE: "That file could not be read here. Try a DOCX, TXT or CSV copy, or paste the text.",
   };
   return map[code || ""] || "Something went wrong. Please try again.";
 }
@@ -111,6 +118,45 @@ async function post(body: Record<string, unknown>) {
     body: JSON.stringify(body),
   });
   return { status: response.status, payload: await response.json().catch(() => ({ ok: false })) };
+}
+
+const ATTACHMENT_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "pdf", "doc", "docx", "xls", "xlsx", "txt", "csv"];
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
+
+function fileExtension(name: string) {
+  const parts = name.toLowerCase().split(".");
+  return parts.length > 1 ? parts[parts.length - 1] : "";
+}
+
+function fileSizeLabel(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Phone photos are often 3-8 MB: shrink big images so they fit the limits. */
+async function compressImage(file: File): Promise<File> {
+  if (file.type === "image/gif" || file.size <= 1536 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 4 * 1024 * 1024) { bitmap.close(); return file; }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) { bitmap.close(); return file; }
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], name, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
 }
 
 function TriSelect({ value, onChange, label }: { value: boolean | null; onChange: (v: boolean | null) => void; label: string }) {
@@ -177,7 +223,11 @@ export function StaffAssistantClient({
   const [openDraft, setOpenDraft] = useState<ExamDraft | null>(null);
   const [draftBusy, setDraftBusy] = useState("");
   const [showConfig, setShowConfig] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  useVisualViewport(true);
 
   useEffect(() => {
     fetch("/api/staff-assistant", { credentials: "same-origin", cache: "no-store" })
@@ -198,23 +248,91 @@ export function StaffAssistantClient({
 
   useEffect(() => { if (context && mode === "page") void loadDrafts(); }, [context?.person?.full_name, mode]);
 
+  async function pickFiles(picked: File[]) {
+    if (!picked.length) return;
+    if (picked.length + attachments.length > 4) {
+      setAttachmentError("Attach no more than 4 files per message.");
+      return;
+    }
+    const prepared: Attachment[] = [];
+    for (const original of picked) {
+      const ext = fileExtension(original.name);
+      if (!ATTACHMENT_EXTENSIONS.includes(ext)) {
+        setAttachmentError(`${original.name} is not supported. Attach PNG, JPG, WebP or GIF images, or PDF, DOCX, XLS, XLSX, TXT or CSV files.`);
+        prepared.forEach((a) => URL.revokeObjectURL(a.url));
+        return;
+      }
+      if (ext === "doc") {
+        setAttachmentError(`${original.name} is in the old Word .doc format, which cannot be read here. Save it as .docx and attach it again.`);
+        prepared.forEach((a) => URL.revokeObjectURL(a.url));
+        return;
+      }
+      const file = IMAGE_EXTENSIONS.includes(ext) ? await compressImage(original) : original;
+      if (file.size > 4 * 1024 * 1024) {
+        setAttachmentError(`${original.name} is larger than the 4 MB per-file limit. Attach a smaller copy.`);
+        prepared.forEach((a) => URL.revokeObjectURL(a.url));
+        return;
+      }
+      prepared.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        url: URL.createObjectURL(file),
+        isImage: IMAGE_EXTENSIONS.includes(fileExtension(file.name)),
+      });
+    }
+    const total = [...attachments, ...prepared].reduce((sum, a) => sum + a.file.size, 0);
+    if (total > 8 * 1024 * 1024) {
+      prepared.forEach((a) => URL.revokeObjectURL(a.url));
+      setAttachmentError("Attachments must total no more than 8 MB. Remove a file or attach a smaller copy.");
+      return;
+    }
+    setAttachmentError("");
+    setAttachments((current) => [...current, ...prepared]);
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((current) => {
+      const target = current.find((a) => a.id === id);
+      if (target) URL.revokeObjectURL(target.url);
+      return current.filter((a) => a.id !== id);
+    });
+  }
+
   async function send(text: string) {
-    const trimmed = text.trim();
+    const trimmed = text.trim() || (attachments.length ? "Please look at the attached file(s)." : "");
     if (!trimmed || busy) return;
-    const next: Message[] = [...messages, { role: "user", content: trimmed }];
+    const currentAttachments = attachments;
+    const next: Message[] = [...messages, { role: "user", content: trimmed, attachments: currentAttachments }];
     setMessages(next);
-    setInput("");
+    setInput(""); setAttachments([]); setAttachmentError("");
     setBusy(true);
-    const { payload } = await post({
-      messages: next.map((m) => ({ role: m.role, content: m.content })),
-    }).catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
+    // Older messages travel as text; name their attachments so the model
+    // keeps context. Only this turn carries the actual files.
+    const history = next.map((m) => ({
+      role: m.role,
+      content: m.attachments?.length
+        ? `${m.content}\n[Attached: ${m.attachments.map((a) => a.file.name).join(", ")}]`
+        : m.content,
+    }));
+    let payload: Record<string, unknown>;
+    try {
+      if (currentAttachments.length) {
+        const form = new FormData();
+        form.set("payload", JSON.stringify({ messages: history }));
+        currentAttachments.forEach(({ file }) => form.append("files", file));
+        const response = await fetch("/api/staff-assistant", { method: "POST", credentials: "same-origin", body: form });
+        payload = await response.json().catch(() => ({ ok: false }));
+      } else payload = (await post({ messages: history })).payload;
+    } catch { payload = { ok: false }; }
     setBusy(false);
     if (payload.usage && context) {
       setContext({ ...context, usage: payload.usage as Context["usage"] });
     }
     setMessages([...next, {
       role: "assistant",
-      content: payload.ok ? String(payload.text || "") : friendly(String(payload.code || "")),
+      content: payload.ok
+        ? String(payload.text || "")
+        : String(payload.message || "") || friendly(String(payload.code || "")),
       approval: payload.ok && payload.approval ? (payload.approval as Approval) : undefined,
       document: payload.ok && payload.document ? (payload.document as ReportDocument) : undefined,
     }]);
@@ -349,6 +467,13 @@ export function StaffAssistantClient({
         )}
         <div className="assistant-chat-messages" aria-live="polite">
           {messages.map((message, index) => <div key={index} className={`sa-msg sa-msg-${message.role}`}>
+            {message.attachments && message.attachments.length > 0 && (
+              <div className="assistant-message-attachments">
+                {message.attachments.map((a) => a.isImage
+                  ? <img key={a.id} src={a.url} alt={a.file.name} />
+                  : <span key={a.id} className="assistant-attachment-chip"><FileText size={15} aria-hidden /><span>{a.file.name}</span></span>)}
+              </div>
+            )}
             <p>{message.content}</p>
             {message.approval && <div className="sa-approval"><strong>Confirm before saving</strong><span>{message.approval.summary || message.approval.label}</span><div>
               <button type="button" className="sa-btn" disabled={busy} onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
@@ -363,8 +488,25 @@ export function StaffAssistantClient({
         {error && <p className="assistant-inline-error" role="alert">{error}</p>}
         {disabled ? <p className="assistant-inline-error" role="alert">{friendly(policy && !policy.enabled ? "STAFF_ASSISTANT_DISABLED" : "STAFF_ASSISTANT_READS_DISABLED")}</p> : (
           <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); void send(input); }}>
-            <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
-            <button type="submit" disabled={busy || !input.trim()} aria-label="Send message">Send</button>
+            {attachments.length > 0 && (
+              <div className="assistant-attachment-chips">
+                {attachments.map((a) => (
+                  <span className="assistant-attachment-chip" key={a.id}>
+                    {a.isImage ? <img src={a.url} alt="" /> : <FileText size={16} aria-hidden />}
+                    <span>{a.file.name}</span>
+                    <small>{fileSizeLabel(a.file.size)}</small>
+                    <button type="button" aria-label={`Remove ${a.file.name}`} onClick={() => removeAttachment(a.id)}><X size={14} aria-hidden /></button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {attachmentError && <p className="assistant-inline-error" role="alert">{attachmentError}</p>}
+            <div className="assistant-composer-row">
+              <input ref={fileInputRef} hidden type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" aria-label="Attach images or files" onChange={(event) => { const files = [...(event.target.files || [])]; event.currentTarget.value = ""; void pickFiles(files); }} />
+              <button type="button" className="assistant-attach-button" aria-label="Attach images or files" onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
+              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onFocus={() => window.setTimeout(() => endRef.current?.scrollIntoView({ block: "nearest" }), 250)} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
+              <button type="submit" disabled={busy || (!input.trim() && !attachments.length)} aria-label="Send message">Send</button>
+            </div>
           </form>
         )}
         <details className="assistant-info">
