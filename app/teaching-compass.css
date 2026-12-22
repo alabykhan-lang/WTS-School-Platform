@@ -55,11 +55,10 @@ body:has(.tc-root), body:has(.tc-print-root) { background: #edf8f4 !important; c
 .tc-class-label { flex: 1 1 190px; display: flex; flex-direction: column; gap: 3px; padding-bottom: 2px; }
 .tc-class-label strong { font-size: 15px; color: var(--tc-navy); }
 .tc-class-label span { font-size: 12px; color: var(--tc-muted); }
-.tc-subject-tabs { display: flex; gap: 7px; overflow-x: auto; margin-top: 13px; padding: 2px 1px 5px; scrollbar-width: thin; }
-.tc-subject-tab { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 48px; padding: 7px 12px; border: 1px solid var(--tc-line); border-radius: 12px; background: #fff; color: var(--tc-navy); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.tc-subject-tab small { font-size: 10px; font-weight: 600; color: var(--tc-muted); }
+.tc-subject-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 7px; margin-top: 13px; padding: 2px 1px; }
+.tc-subject-tab { display: flex; min-width: 0; min-height: 44px; align-items: center; justify-content: center; padding: 6px 8px; border: 1px solid var(--tc-line); border-radius: 11px; background: #fff; color: var(--tc-navy); font: inherit; font-size: 12px; line-height: 1.2; font-weight: 700; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.tc-subject-tab:focus-visible { outline: 3px solid var(--tc-teal); outline-offset: 2px; }
 .tc-subject-tab.is-active { border-color: var(--tc-navy); background: var(--tc-navy); color: #fff; }
-.tc-subject-tab.is-active small { color: var(--tc-mint); }
 
 .tc-subject-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
 .tc-subject-bar .tc-eyebrow { color: var(--tc-muted); }
