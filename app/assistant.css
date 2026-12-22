@@ -137,7 +137,7 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
 .assistantWelcome p:last-child { margin-bottom: 0; }
 
 /* Composer */
-.assistantComposer { position: relative; flex: none; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); background: #fff; border: 1px solid var(--wts-line); border-radius: 12px; padding: 10px 12px 6px; box-shadow: var(--wts-shadow); }
+.assistantComposer { position: fixed; z-index: 20; left: 50%; bottom: calc(12px + var(--assistant-vv-bottom, 0px) + env(safe-area-inset-bottom, 0px)); width: min(860px, calc(100% - 24px)); transform: translateX(-50%); margin: 0; background: #fff; border: 1px solid var(--wts-line); border-radius: 12px; padding: 10px 12px 6px; box-shadow: var(--wts-shadow); }
 .assistantComposer:focus-within { border-color: var(--wts-navy); box-shadow: 0 0 0 3px #7dd4b033; }
 .assistantComposer textarea { display: block; width: 100%; min-height: 84px; max-height: 220px; padding: 8px 4px 6px; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; color: var(--wts-ink); }
 .assistantComposer textarea::placeholder { color: #96a1a6; }
@@ -242,13 +242,13 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
 .assistantRemove { flex: none; border: 0; background: none; color: #a44944; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
 .assistantAdd { margin-top: 14px; border-top: 1px solid #eef0ec; padding-top: 14px; }
 
-/* Usage */
-.assistantGauge { display: grid; justify-items: center; gap: 10px; padding: 8px 0 4px; }
-.assistantRing { --usage: 100%; position: relative; width: 150px; height: 150px; border-radius: 50%; background: conic-gradient(var(--wts-green) var(--usage), #d8e8df 0); display: grid; place-items: center; }
-.assistantRing::before { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #fff; }
-.assistantRing span { position: relative; font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
-.assistantGauge strong { font-size: 15px; }
-.assistantGauge small { color: var(--wts-muted); font-size: 12.5px; }
+/* Usage — intentionally matches the simple Free-plan settings bar. */
+.assistantGauge { display: block; padding: 8px 0 4px; }
+.assistantGauge::before { content: "Teacher"; display: block; margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--wts-ink); }
+.assistantRing { --usage: 100%; position: relative; width: 100%; height: 6px; border-radius: 999px; background: #e6edf4; overflow: hidden; }
+.assistantRing::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--usage); border-radius: inherit; background: #2563eb; }
+.assistantRing span { position: absolute; right: 0; bottom: 14px; color: var(--wts-ink); font-size: 13px; font-weight: 700; }
+.assistantGauge strong, .assistantGauge small { display: none; }
 .assistantLow { border-radius: 11px; border: 1px solid #f0dcc3; background: #fff9ef; color: #8a5a13; padding: 9px 12px; font-size: 12.5px; margin-top: 10px; }
 
 /* Drawer */
@@ -293,7 +293,7 @@ body:has(.assistantMethod) .whatsAppButton { display: none; }
   .assistantPair { grid-template-columns: 1fr; gap: 0; }
   .assistantDocActions, .assistantConfirm, .assistantAnswerActions { margin-left: 54px; }
   .assistantComposerFoot small { max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .assistantComposer { margin: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+  .assistantComposer { width: calc(100% - 16px); margin: 0; bottom: calc(8px + var(--assistant-vv-bottom, 0px) + env(safe-area-inset-bottom, 0px)); }
   .assistantAttachMenu { max-width: calc(100vw - 34px); }
 }
 

@@ -266,6 +266,29 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeId, setActiveId] = useState("");
   const [tab, setTab] = useState<"chats" | "models" | "usage">("chats");
+
+  // Android Chrome has both resize and overlay keyboard modes. Keep fixed UI
+  // inside the visual viewport in either mode, rather than trusting innerHeight.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const syncViewport = () => {
+      const bottom = Math.max(0, window.innerHeight - (viewport.offsetTop + viewport.height));
+      document.documentElement.style.setProperty("--assistant-vv-top", `${Math.max(0, viewport.offsetTop)}px`);
+      document.documentElement.style.setProperty("--assistant-vv-bottom", `${bottom}px`);
+      document.documentElement.style.setProperty("--assistant-vv-height", `${viewport.height}px`);
+    };
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    window.addEventListener("resize", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("resize", syncViewport);
+    };
+  }, []);
+
   // The Test button is gone from the bar, so `?test=1` is how a tester still
   // gets free turns without touching the balance.
   const [testMode, setTestMode] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("test"));
