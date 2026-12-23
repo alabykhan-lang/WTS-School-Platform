@@ -110,7 +110,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [sessionRequired, setSessionRequired] = useState(false);
   const currentRequest = useRef<AbortController | null>(null);
   const [launching, setLaunching] = useState("");
-  const [light, setLight] = useState(false);
+  const [light, setLight] = useState(true);
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
   const [tab, setTab] = useState<Tab>(analysisDetail !== undefined ? "analysis" : "home");
@@ -121,7 +121,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
   // Workspace loading gates the dashboard, so restore before its first render.
   useEffect(() => {
-    try { setLight(localStorage.getItem("wts.staff.theme") === "light"); } catch { /* Storage disabled. */ }
+    try { setLight(localStorage.getItem("wts.staff.theme") !== "dark"); } catch { /* Storage disabled. */ }
   }, []);
 
   function toggleTheme() {
@@ -401,7 +401,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       </main>
 
       <nav className="sp-dock sp-work-dock" aria-label="School modules">
-        {TABS.slice(0, 3).map(({ id, Icon, label }) => <button key={id} className="sp-dock-item sp-phone" type="button" aria-current={tab === id ? "page" : undefined}
+        {TABS.filter(({ id }) => id === "home" || id === "duties").map(({ id, Icon, label }) => <button key={id} className="sp-dock-item sp-phone" type="button" aria-current={tab === id ? "page" : undefined}
           onClick={() => tab === id ? window.scrollTo(0, 0) : setTab(id)}><Icon aria-hidden /><span>{label}</span></button>)}
         <a className="sp-dock-item sp-phone" href={assistantHref}><Bot aria-hidden /><span>Assistant</span></a>
         <button className="sp-dock-item sp-phone" type="button" onClick={() => setProfileOpen(true)}><UserRound aria-hidden /><span>Profile</span></button>
