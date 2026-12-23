@@ -82,7 +82,10 @@ export function FloatingStaffAssistant() {
     if (!drag || drag.pointerId !== event.pointerId) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 5) {
+      drag.moved = true;
+      event.currentTarget.dataset.dragging = "true";
+    }
     if (!drag.moved) return;
     const size = event.currentTarget.offsetWidth;
     setLauncherPosition({
@@ -95,6 +98,7 @@ export function FloatingStaffAssistant() {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    delete event.currentTarget.dataset.dragging;
     if (!drag.moved) return;
     const size = event.currentTarget.offsetWidth;
     const current = launcherPosition || { x: drag.originX, y: drag.originY };

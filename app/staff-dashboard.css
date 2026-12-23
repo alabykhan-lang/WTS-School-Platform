@@ -59,12 +59,20 @@
   .sp-dashboard .sp-greet, .sp-dashboard .sp-badges { margin: 0; padding: 0; border: 0; }
   .sp-dashboard .sp-chip { font-size: 13px; }
 }
-/* Reserve the snapped edge, including after restoring a drag on a different screen. */
-body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="right"] { right: 8px !important; left: auto !important; }
-body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="left"] { right: auto !important; left: 8px !important; }
+/* Snap to the outer margin on wide screens. On narrower screens reserve
+   the launcher's space in the dock only, never beside the entire page. */
+body:has(.sp-dashboard) .floating-assistant-launcher:not([data-dragging])[data-edge="right"] { right: max(8px, var(--wts-safe-right, env(safe-area-inset-right, 0px))) !important; left: auto !important; }
+body:has(.sp-dashboard) .floating-assistant-launcher:not([data-dragging])[data-edge="left"] { right: auto !important; left: max(8px, var(--wts-safe-left, env(safe-area-inset-left, 0px))) !important; }
 @media (max-width: 1199px) {
-  body:has(.floating-assistant-launcher[data-edge="right"]) .sp-dashboard .sp-shell { padding-right: 80px; }
-  body:has(.floating-assistant-launcher[data-edge="left"]) .sp-dashboard .sp-shell { padding-left: 80px; }
+  body:has(.floating-assistant-launcher[data-edge="right"]) .sp-work-dock { padding-right: calc(60px + var(--wts-safe-right, env(safe-area-inset-right, 0px))); }
+  body:has(.floating-assistant-launcher[data-edge="left"]) .sp-work-dock { padding-left: calc(60px + var(--wts-safe-left, env(safe-area-inset-left, 0px))); }
+  body:has(.sp-dashboard) .floating-assistant-launcher { width: 44px; height: 44px; padding: 0; animation: none; }
+  body:has(.sp-dashboard) .floating-assistant-launcher:not([data-dragging]) {
+    top: auto !important;
+    bottom: calc(7px + var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+  }
+  body:has(.sp-dashboard) .floating-assistant-launcher .assistant-avatar { transform: scale(.78); }
+  body:has(.sp-dashboard) .assistant-launcher-label { display: none; }
 }
 @media (max-width: 940px) {
   .sp-dashboard .sp-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -82,10 +90,6 @@ body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="lef
   .sp-dashboard .sp-header { padding: 14px; }
   .sp-dashboard .sp-greet { gap: 10px; }
   .sp-dashboard .sp-greet h1 { font-size: 20px; }
-  body:has(.sp-dashboard) .floating-assistant-launcher { width: 44px; height: 44px; padding: 0; }
-  body:has(.sp-dashboard) .floating-assistant-launcher .assistant-avatar { transform: scale(.78); }
-  body:has(.floating-assistant-launcher[data-edge="right"]) .sp-dashboard .sp-shell { padding-right: 60px; }
-  body:has(.floating-assistant-launcher[data-edge="left"]) .sp-dashboard .sp-shell { padding-left: 60px; }
 }
 @media (max-width: 359px) {
   .sp-dashboard .sp-modules { grid-template-columns: 1fr; }
