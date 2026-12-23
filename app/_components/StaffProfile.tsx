@@ -31,6 +31,7 @@ export function Sheet({ open, onClose, busy = false, labelledBy, children }: { o
   const busyRef = useRef(busy); busyRef.current = busy;
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   const [view, setView] = useState<{ h: number; top: number } | null>(null);
+  const [lift, setLift] = useState(0);
 
   // Visible viewport (shrinks when the phone keyboard opens on iOS as well as Android).
   useEffect(() => {
@@ -89,8 +90,37 @@ export function Sheet({ open, onClose, busy = false, labelledBy, children }: { o
     };
   }, [open]);
 
+  // Android overlay keyboards (Galaxy A07) may not shrink visualViewport:
+  // estimate lift when a field is focused and no resize was measured, so the
+  // sheet jumps above the keyboard instead of being covered by it.
+  useEffect(() => {
+    if (!open) { setLift(0); return; }
+    let timer = 0;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.matches?.("textarea, input:not([type=file]):not([type=checkbox]):not([type=radio])")) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const vv = window.visualViewport;
+        const shrunk = vv ? window.innerHeight - vv.height > 80 : false;
+        if (!shrunk && /Android/i.test(navigator.userAgent)) {
+          setLift(Math.min(420, Math.round(window.innerHeight * 0.44)));
+        }
+        target.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 350);
+    };
+    const onFocusOut = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setLift(0), 200); };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => { window.clearTimeout(timer); document.removeEventListener("focusin", onFocusIn); document.removeEventListener("focusout", onFocusOut); };
+  }, [open]);
+
   if (!open) return null;
-  const overlayStyle = view ? { top: view.top, height: view.h, bottom: "auto" as const } : undefined;
+  const overlayStyle = view
+    ? { top: view.top, height: view.h, bottom: "auto" as const }
+    : lift > 0
+      ? { top: 0, height: Math.max(240, window.innerHeight - lift), bottom: "auto" as const }
+      : undefined;
   return (
     <div className="sp-sheet-overlay" role="presentation" style={overlayStyle}
       onClick={(event) => { if (event.target === event.currentTarget && !busyRef.current) onCloseRef.current(); }}>
