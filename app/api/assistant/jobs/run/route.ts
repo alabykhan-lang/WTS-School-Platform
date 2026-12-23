@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { callPrivilegedRpc, noStoreHeaders, resultErrorResponse } from "../../../identity/_lib";
-import { budgetViewFor, currentSession, proprietorBudgetPerson, readSchoolModel, runTurnFor, schoolModelSettings } from "../../engine";
+import { budgetViewFor, currentSession, proprietorBudgetPerson, runTurnFor, schoolModelChain } from "../../engine";
 import type { CurrentSession, ModelSettings } from "../../engine";
 
 export const runtime = "nodejs";
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     };
     // A proprietor job does not carry the key; read the school model instead.
     if (payload.shared === true) {
-      const shared = schoolModelSettings(await readSchoolModel(true), "proprietor");
+      const shared = await schoolModelChain("proprietor");
       if (shared) settings = { ...shared };
     }
     const messages = Array.isArray(payload.messages) ? payload.messages as Record<string, unknown>[] : [];

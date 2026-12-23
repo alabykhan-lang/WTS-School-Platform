@@ -410,33 +410,32 @@ export function BudgetPanel() {
             <option value="cheap">Continue on the cheapest configured model</option>
           </select>
         </label>
-        <label><span>Cheap provider (optional)</span><input value={config.cheap_provider} style={{ width: "100%" }}
+        <label><span>Lower-cost service (optional)</span><input value={config.cheap_provider} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, cheap_provider: event.target.value })} /></label>
-        <label><span>Cheap model (optional)</span><input value={config.cheap_model} style={{ width: "100%" }}
+        <label><span>Lower-cost model (optional)</span><input value={config.cheap_model} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, cheap_model: event.target.value })} /></label>
-        <label><span>Reference provider (blank = current)</span><input value={config.reference_provider} style={{ width: "100%" }}
+        <label><span>Service for cost estimates (leave blank for current)</span><input value={config.reference_provider} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, reference_provider: event.target.value })} /></label>
-        <label><span>Reference model (blank = current)</span><input value={config.reference_model} style={{ width: "100%" }}
+        <label><span>Model for cost estimates (leave blank for current)</span><input value={config.reference_model} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, reference_model: event.target.value })} /></label>
-        <label><span>Placeholder purse (₦, before first purchase)</span>
+        <label><span>Starting balance (₦, before first purchase)</span>
           <input type="number" min={0} value={config.placeholder_purse_ngn} style={{ width: "100%" }}
             onChange={(event) => setConfig({ ...config, placeholder_purse_ngn: Number(event.target.value) })} /></label>
-        <label><span>Settlement floor % kept</span>
+        <label><span>Minimum share each person keeps (%)</span>
           <input type="number" min={0} max={100} value={config.reclaim_floor_percent} style={{ width: "100%" }}
             onChange={(event) => setConfig({ ...config, reclaim_floor_percent: Number(event.target.value) })} /></label>
       </div>
 
       <h3 style={{ marginTop: 18 }}>Model prices (per 1M tokens)</h3>
       <p style={{ fontSize: 13 }}>
-        Input cache-miss / cache-hit / output. Estimate rows price the free relays so their use
-        still counts against the purse. A model with no row is priced at the fallback rate,
-        never free. Use model “*” for a whole provider.
+        Prices cover new text, reused text and replies. Even free services count towards the allowance.
+        Unlisted models use the standard rate. Enter “*” for all models from one service.
       </p>
       <div style={{ overflowX: "auto" }}>
         <table>
           <thead>
-            <tr><th>Provider</th><th>Model</th><th>Miss</th><th>Hit</th><th>Output</th>
-              <th>Currency</th><th>FX</th><th>From</th><th>Estimate</th><th>Note</th><th /></tr>
+            <tr><th>Provider</th><th>Model</th><th>New text</th><th>Reused text</th><th>Replies</th>
+              <th>Currency</th><th>Exchange rate</th><th>From</th><th>Estimate</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
             {pricing.map((row, index) => {

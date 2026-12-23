@@ -5,8 +5,8 @@ import { workspaceSessionFromRequest } from "../workspace-session/_lib";
 import {
   budgetGate, budgetViewFor, cardDocument, cardLabel, cheapSettings, classKeyOf,
   DEEPSEEK_KEY, DEFAULT_MODEL, GATEWAY_KEY, mutateBudget, pendingSummary,
-  PROVIDER_URL, readSchoolModel, recordModelUse, runTool as engineRunTool,
-  schoolModelSettings, slim, verifyWrite, BUDGET_EXHAUSTED_MESSAGE,
+  PROVIDER_URL, recordModelUse, runTool as engineRunTool,
+  schoolModelChain, slim, verifyWrite, BUDGET_EXHAUSTED_MESSAGE,
   type BudgetPerson, type CurrentSession,
 } from "../assistant/engine";
 import {
@@ -961,7 +961,7 @@ type ChatMessage = {
 };
 
 async function askModel(messages: ChatMessage[], context: StaffContext, session?: Session) {
-  const school = schoolModelSettings(await readSchoolModel(true), "staff");
+  const school = await schoolModelChain("staff");
   let settings: ModelSettings = school || {
     key: DEEPSEEK_KEY || GATEWAY_KEY,
     url: PROVIDER_URL,

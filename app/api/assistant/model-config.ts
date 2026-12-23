@@ -138,8 +138,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: "Gemini",
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     style: "chat",
-    defaultModel: "gemini-2.5-pro",
-    models: ["gemini-2.5-pro", "gemini-2.5-flash"],
+    defaultModel: "gemini-3.5-flash-lite",
+    models: ["gemini-3.5-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash"],
     note: "Google's OpenAI-compatible bridge.",
   },
   {
@@ -330,6 +330,21 @@ export function resolveModelChain(
   return primary;
 }
 
+// Apply the deployment secret only at dispatch, never to the stored settings.
+export function portalChain(config: SchoolModelConfig | null, scope: ModelScope, secret?: string): ModelSettings | null {
+  const saved = resolveModelChain(config, scope);
+  const key = secret?.trim();
+  if (!key) return saved;
+  const google = presetById("gemini")!;
+  const backup = (scope === "proprietor" ? slotSettings(config?.proprietor?.fallback ?? null) : null)
+    ?? slotSettings(config?.staff.fallback ?? null) ?? saved;
+  return {
+    provider: google.id, url: google.url, model: google.defaultModel,
+    label: "Gemini 3.5 Flash-Lite", key,
+    fallback: backup?.url === google.url && backup.model === google.defaultModel ? null : backup,
+  };
+}
+
 function publicSlot(slot: ModelSlot | null) {
   if (!slot) return null;
   return {
@@ -376,7 +391,7 @@ export function mergeModelConfig(
     if (!slot) return null;
     const supplied = String(row.key || row.provider_key || "").trim();
     if (supplied.length > 500) throw new Error("ASSISTANT_PROVIDER_KEY_INVALID");
-    slot.key = row.clear_key === true ? "" : supplied || before?.key || "";
+    slot.key = row.clear_key === true ? "" : supplied || (before?.url === slot.url ? before.key : "");
     return slot;
   };
   const mergeScope = (raw: unknown, before: ModelScopeConfig): ModelScopeConfig => {
@@ -709,7 +724,7 @@ export async function askModelSlot(
         ? record.error as Record<string, unknown> : null;
       detail = String(provider?.message || record?.message || text);
     } catch { /* keep raw text */ }
-    return { failure: providerFailure(response.status, detail.trim() || `Provider replied ${response.status}`) };
+    return { failure: providerFailure(response.status, detail.replaceAll(settings.key, "[redacted]").trim() || `Provider replied ${response.status}`) };
   }
   if (style === "responses") return parseResponsesSse(text);
   let payload: Record<string, unknown> | null = null;

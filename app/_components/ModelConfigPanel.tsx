@@ -42,7 +42,7 @@ type UsageSummary = {
 } | null;
 
 const emptyDraft = (): Draft => ({
-  provider: "openminds", model: "", label: "", url: "", key: "", effort: "", user_agent: "",
+  provider: "gemini", model: "gemini-3.5-flash-lite", label: "", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key: "", effort: "", user_agent: "",
 });
 
 function draftOf(slot: Slot): Draft {
@@ -93,14 +93,14 @@ function SlotEditor({
       <p style={{ margin: "2px 0 10px", fontSize: 13, opacity: 0.8 }}>{hint}</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10 }}>
         <label>
-          <span>Provider preset</span>
+          <span>Service</span>
           <select
             value={draft.provider}
             onChange={(event) => {
               const next = presets.find((item) => item.id === event.target.value);
               set({
                 provider: event.target.value,
-                url: next?.url || draft.url,
+                url: next?.url || "", key: "", label: "", effort: "",
                 model: draft.model && next?.models.includes(draft.model) ? draft.model : next?.defaultModel || draft.model,
                 user_agent: next?.userAgent || "",
               });
@@ -111,7 +111,7 @@ function SlotEditor({
           </select>
         </label>
         <label>
-          <span>Model ID</span>
+          <span>Model name</span>
           <input
             list={`model-choices-${title.replace(/\W+/g, "-")}`}
             value={draft.model}
@@ -124,14 +124,14 @@ function SlotEditor({
           </datalist>
         </label>
         <label>
-          <span>Label</span>
+          <span>Display name</span>
           <input value={draft.label} placeholder={draft.model || "Shown in the panel"}
             onChange={(event) => set({ label: event.target.value })} style={{ width: "100%" }} />
         </label>
         <label>
-          <span>Effort</span>
+          <span>Thinking time</span>
           <select value={draft.effort} onChange={(event) => set({ effort: event.target.value })} style={{ width: "100%" }}>
-            <option value="">Provider default</option>
+            <option value="">Automatic</option>
             <option value="low">Low (faster)</option>
             <option value="medium">Medium</option>
             <option value="high">High (deeper)</option>
@@ -139,16 +139,16 @@ function SlotEditor({
         </label>
       </div>
       <label style={{ display: "block", marginTop: 10 }}>
-        <span>Endpoint URL</span>
+        <span>Service address</span>
         <input type="url" inputMode="url" value={draft.url}
           placeholder="https://provider.example/v1/responses"
           onChange={(event) => set({ url: event.target.value })} style={{ width: "100%" }} />
       </label>
-      {preset?.note && <p style={{ fontSize: 12, opacity: 0.75, margin: "6px 0 0" }}>{preset.note}</p>}
+
       <label style={{ display: "block", marginTop: 10 }}>
-        <span>API key (write-only)</span>
+        <span>Private access key</span>
         <input type="password" autoComplete="new-password" value={draft.key}
-          placeholder={saved?.has_key ? `saved ${saved.key_masked} — leave blank to keep` : "Paste the provider key"}
+          placeholder={saved?.has_key && saved.url === draft.url ? `saved ${saved.key_masked} — leave blank to keep` : "Enter the service key"}
           onChange={(event) => set({ key: event.target.value, clear_key: false })} style={{ width: "100%" }} />
       </label>
       {saved?.has_key && (
@@ -161,16 +161,16 @@ function SlotEditor({
       <details style={{ marginTop: 8 }}>
         <summary style={{ fontSize: 13, cursor: "pointer" }}>Advanced</summary>
         <label style={{ display: "block", marginTop: 8 }}>
-          <span>User-Agent header</span>
-          <input value={draft.user_agent} placeholder="Preset default"
+          <span>App name sent to the service</span>
+          <input value={draft.user_agent} placeholder="Automatic"
             onChange={(event) => set({ user_agent: event.target.value })} style={{ width: "100%" }} />
         </label>
       </details>
       {editable && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
           <button type="button" onClick={onTest} disabled={testing}>{testing ? "Testing…" : "Test connection"}</button>
-          <button type="button" onClick={onList} disabled={listing}>{listing ? "Listing…" : "List models from provider"}</button>
-          {models.length > 0 && <span style={{ fontSize: 13, alignSelf: "center" }}>{models.length} models returned — pick in Model ID.</span>}
+          <button type="button" onClick={onList} disabled={listing}>{listing ? "Listing…" : "Show available models"}</button>
+          {models.length > 0 && <span style={{ fontSize: 13, alignSelf: "center" }}>{models.length} models returned — pick in Model name.</span>}
         </div>
       )}
     </fieldset>
@@ -178,6 +178,7 @@ function SlotEditor({
 }
 
 export function ModelConfigPanel() {
+  const [managed, setManaged] = useState("");
   const [config, setConfig] = useState<PanelConfig>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [usage, setUsage] = useState<UsageSummary>(null);
@@ -219,6 +220,7 @@ export function ModelConfigPanel() {
         } else {
           setPresets(Array.isArray(value.presets) ? value.presets : []);
           setUsage(value.usage_summary || null);
+          setManaged(value.managed_model || "");
           setIsAdmin(value.is_admin === true);
           apply(value.config || null);
         }
@@ -273,7 +275,7 @@ export function ModelConfigPanel() {
       });
       if (value?.ok) {
         apply(value.config || null);
-        setNote("Saved. Both assistants now use this configuration; keys stay on the server, masked here.");
+        setNote("Settings saved.");
       } else {
         setNote(`Save failed: ${value?.detail || value?.code || "unknown error"}`);
       }
@@ -291,7 +293,7 @@ export function ModelConfigPanel() {
     <section aria-label="Assistant model configuration">
       <h2>Assistant models</h2>
       <p>
-        Both assistants normally use the same service. Leave the key blank to keep the saved one.
+        {managed ? `${managed} answers both assistants first. The settings below control backups only. If no backup is selected, we use the saved service.` : "Both assistants normally use the same service."} Leave the key blank to keep it for the same service address.
         {!isAdmin && " You can view this; only the developer account can change it."}
       </p>
       {config?.updated_at && (
@@ -303,8 +305,8 @@ export function ModelConfigPanel() {
 
       <h3>Staff assistant (school default)</h3>
       <SlotEditor
-        title="Main service"
-        hint="Answers staff questions."
+        title={managed ? "Saved staff service" : "Main service"}
+        hint={managed ? "Used if no separate backup is selected." : "Answers staff questions."}
         draft={staffPrimary} saved={config?.staff.primary || null} presets={presets}
         editable={isAdmin} onChange={setStaffPrimary}
         onTest={() => void slotAction("test", "staff", "primary", staffPrimary)}
@@ -339,8 +341,8 @@ export function ModelConfigPanel() {
       {useOverride && (
         <>
           <SlotEditor
-            title="Proprietor primary"
-            hint="Answers the proprietor / Vice Principal assistant only."
+            title="Saved proprietor service"
+            hint="For the proprietor and Vice Principal only."
             draft={propPrimary} saved={config?.proprietor?.primary || null} presets={presets}
             editable={isAdmin} onChange={setPropPrimary}
             onTest={() => void slotAction("test", "proprietor", "primary", propPrimary)}
@@ -351,11 +353,11 @@ export function ModelConfigPanel() {
           <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input type="checkbox" checked={usePropFallback} disabled={!isAdmin}
               onChange={(event) => setUsePropFallback(event.target.checked)} />
-            Use a fallback model for the proprietor assistant
+            Use a backup service for the proprietor assistant
           </label>
           {usePropFallback && (
             <SlotEditor
-              title="Proprietor fallback"
+              title="Proprietor backup"
               hint="This does not replace missing credit."
               draft={propFallback} saved={config?.proprietor?.fallback || null} presets={presets}
               editable={isAdmin} onChange={setPropFallback}
@@ -371,7 +373,7 @@ export function ModelConfigPanel() {
       {isAdmin && (
         <div style={{ marginTop: 14 }}>
           <button type="button" onClick={() => void save()} disabled={saving}>
-            {saving ? "Saving…" : "Save model configuration"}
+            {saving ? "Saving…" : "Save settings"}
           </button>
         </div>
       )}
@@ -382,7 +384,7 @@ export function ModelConfigPanel() {
         <div style={{ overflowX: "auto" }}>
           <table>
             <thead>
-              <tr><th>Assistant</th><th>Provider</th><th>Model</th><th>Calls</th><th>Failures</th><th>Fallbacks</th><th>Tokens</th></tr>
+              <tr><th>Assistant</th><th>Service</th><th>Model</th><th>Calls</th><th>Failures</th><th>Backup uses</th><th>Tokens</th></tr>
             </thead>
             <tbody>
               {usage.rows.map((row, index) => (
@@ -393,13 +395,11 @@ export function ModelConfigPanel() {
               ))}
             </tbody>
           </table>
-          <p style={{ fontSize: 12, opacity: 0.75 }}>Last {usage.days || 7} days. Every provider attempt is also written to the assistant audit trail.</p>
+          <p style={{ fontSize: 12, opacity: 0.75 }}>Last {usage.days || 7} days. This includes requests to backup services.</p>
         </div>
       ) : (
         <p style={{ fontSize: 13, opacity: 0.8 }}>
-          Every provider attempt (primary and fallback, both assistants) is metered and written
-          to the assistant audit trail. The summary table appears once the model-usage migration
-          is applied to the database.
+          No usage summary is available yet.
         </p>
       )}
     </section>

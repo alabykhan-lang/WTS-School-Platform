@@ -20,7 +20,7 @@ type Message = { role: "user" | "assistant"; content: string; failed?: boolean; 
 type Model = { id: string; label: string; description?: string; url?: string; providerId?: string };
 type Person = { id?: string; full_name?: string };
 type SharedModelInfo = { model: string; label?: string; url?: string; has_key?: boolean };
-type AssistantConfig = { configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person; budget?: AccountBudget | null; budget_summary?: { purse_is_placeholder?: boolean } | null };
+type AssistantConfig = { managed_model?: string | null; configured: boolean; models: Model[]; default_model: string; default_url: string; results_url?: string; is_admin: boolean; is_owner?: boolean; shared_model?: SharedModelInfo | null; person?: Person; budget?: AccountBudget | null; budget_summary?: { purse_is_placeholder?: boolean } | null };
 type TestState = { state: "idle" | "running" | "pass" | "fail"; message: string };
 type Job = { threadId: string; started: number; jobId?: string };
 type Notice = { notification_id: string; kind: string; title: string; body: string; url: string; class_key?: string | null; created_at: string; read: boolean };
@@ -366,7 +366,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         // A proprietor answers through the model the owner set for the school,
         // so no key is needed on this phone.
         const sharedSchool = (value as AssistantConfig).shared_model;
-        if (!value.is_owner && sharedSchool?.has_key && sharedSchool.model) {
+        if ((!value.is_owner || value.managed_model) && sharedSchool?.has_key && sharedSchool.model) {
           loaded.models = sanitiseModels([{ id: sharedSchool.model, label: sharedSchool.label || sharedSchool.model, description: "Used by every account", url: sharedSchool.url || "", providerId: providerOf(sharedSchool.url || "") }], loaded.models);
           loaded.defaultModel = sharedSchool.model;
           loaded.providerUrl = sharedSchool.url || loaded.providerUrl;
@@ -383,7 +383,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         setSettings(loaded);
         // The owner's working model becomes the school's model, so the other
         // account uses it too.
-        if (value.is_owner) {
+        if (value.is_owner && !value.managed_model) {
           const activeModel = loaded.models.find((item) => item.id === loaded.defaultModel);
           const activeInferred = inferProvider(loaded.defaultModel, activeModel?.url || loaded.providerUrl);
           const activeProvider = activeModel?.providerId || activeInferred.providerId;
@@ -1514,8 +1514,8 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
                 thread_id: threadId,
                 model: settings.defaultModel,
                 messages: wire,
-                provider_key: config?.is_admin ? settings.providerKey : "",
-                provider_url: config?.is_admin ? settings.providerUrl : "",
+                provider_key: config?.is_admin && !config.managed_model ? settings.providerKey : "",
+                provider_url: config?.is_admin && !config.managed_model ? settings.providerUrl : "",
                 effort: settings.effort,
                 test: testRef.current,
               }),
@@ -1998,7 +1998,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         </div>
         <div className="assistantPair">
           <label><span>Base URL (optional)</span><input type="url" inputMode="url" placeholder={config?.default_url || DEFAULT_URL} value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })}/></label>
-          <label><span>Effort</span><select value={form.effort} onChange={(event) => setForm({ ...form, effort: event.target.value as Effort })}>{EFFORTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label><span>Thinking time</span><select value={form.effort} onChange={(event) => setForm({ ...form, effort: event.target.value as Effort })}>{EFFORTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         </div>
         <label><span>API key</span><div className="assistantKeyRow"><input type={showKey ? "text" : "password"} autoComplete="new-password" placeholder={settings.providerKey ? `stored …${settings.providerKey.slice(-4)}` : "sk-…"} value={form.key} onChange={(event) => setForm({ ...form, key: event.target.value })}/><button type="button" onClick={() => setShowKey((shown) => !shown)}>{showKey ? "Hide" : "Show"}</button></div>{settings.providerKey && <em>A key ending {settings.providerKey.slice(-4)} is stored. Leave empty to keep it.</em>}</label>
         <div className="assistantActions">

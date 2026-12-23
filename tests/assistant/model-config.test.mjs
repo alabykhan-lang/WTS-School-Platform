@@ -22,6 +22,32 @@ function loadTs(relative) {
 const mc = loadTs("../../app/api/assistant/model-config.ts");
 const core = loadTs("../../app/api/staff-assistant/_core.ts");
 
+for (const scope of ["staff", "proprietor"]) {
+  test(`${scope}: deployment selects Gemini without changing saved models or backups`, () => {
+    const slot = model => ({ provider: "deepseek", model, key: "fixture" });
+    const config = mc.parseSchoolModelConfig({
+      staff: { primary: slot("staff"), fallback: slot("staff-backup") },
+      proprietor: { primary: slot("proprietor"), fallback: slot("proprietor-backup") },
+    });
+    const snapshot = structuredClone(config);
+    const chain = mc.portalChain(config, scope, "fixture-only");
+    assert.equal(chain.model, "gemini-3.5-flash-lite");
+    assert.equal(chain.url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(chain.fallback.model, `${scope}-backup`);
+    assert.equal(mc.portalChain(config, scope, " ").model, scope);
+    assert.deepEqual(config, snapshot);
+    config[scope].fallback = null;
+    config.staff.fallback = null;
+    assert.equal(mc.portalChain(config, scope, "fixture-only").fallback.model, scope);
+  });
+}
+
+test("a change of service address requires a new key", () => {
+  const original = mc.parseSchoolModelConfig({ provider: "deepseek", model: "old", key: "fixture" });
+  const next = mc.mergeModelConfig(original, { staff: { primary: { provider: "gemini", model: "gemini-3.5-flash-lite" } } });
+  assert.equal(next.staff.primary.key, "");
+});
+
 const sse = (events) => events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n";
 
 test("OpenMinds preset is Responses streaming with browser UA; bare hosts complete correctly", () => {

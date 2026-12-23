@@ -7,7 +7,7 @@ import { autoRemark, cardErrorPage, cardPage, CARD_SECTION_LABELS, CARD_SECTIONS
 import type { CardData } from "./card";
 import {
   askWithFailover, detailedUsageTokens, isFailoverFailure, mergeModelConfig, normaliseProviderUrl,
-  parseSchoolModelConfig, presetById, providerFailure, presetForUrl, PROVIDER_PRESETS,
+  parseSchoolModelConfig, portalChain, presetById, providerFailure, presetForUrl, PROVIDER_PRESETS,
   publicModelConfig, readChatTurn, readResponsesPayload, resolveModelChain, styleOfUrl, usageTokens,
   type ModelScope, type ModelSettings, type ProviderAttempt, type SchoolModelConfig,
 } from "./model-config";
@@ -703,7 +703,7 @@ export function schoolModelSettings(
 }
 
 export async function schoolModelChain(scope: ModelScope): Promise<ModelSettings | null> {
-  return resolveModelChain(await readSchoolModelConfig(), scope);
+  return portalChain(await readSchoolModelConfig(), scope, process.env.GEMINI_API_KEY);
 }
 
 async function persistSchoolModelConfig(config: SchoolModelConfig, by: string) {
@@ -957,7 +957,7 @@ export function budgetReference(
   if (state.config.reference_model) {
     return { provider: state.config.reference_provider || "custom", model: state.config.reference_model };
   }
-  const primary = config?.staff.primary;
+  const primary = portalChain(config, "staff", process.env.GEMINI_API_KEY) || config?.staff.primary;
   if (primary?.model) return { provider: primary.provider || "custom", model: primary.model };
   return { provider: "deepseek", model: "deepseek-v4.1-flash" };
 }
@@ -3090,7 +3090,7 @@ export async function panelSlotSettings(body: Record<string, unknown>): Promise<
   const model = String(supplied.model || saved?.model || "").trim().slice(0, 120);
   const urlRaw = supplied.url || supplied.provider_url || saved?.url || "";
   const url = readProviderUrl(urlRaw);
-  const key = String(supplied.key || supplied.provider_key || "").trim() || saved?.key || "";
+  const key = String(supplied.key || supplied.provider_key || "").trim() || (saved?.url === url ? saved.key : "");
   if (!model || !url || !key) return null;
   const provider = String(supplied.provider || saved?.provider || presetForUrl(url)?.id || "custom");
   return {
@@ -3373,7 +3373,8 @@ export async function GET(request: NextRequest) {
     const person = current.context.person && typeof current.context.person === "object" ? current.context.person as Record<string, unknown> : {};
     const usage = await readUsage(current);
     // The model the developer set for the school; every account answers with it.
-    const savedSchool = await readSchoolModel(false);
+    const managed = portalChain(null, "proprietor", process.env.GEMINI_API_KEY);
+    const savedSchool = managed ? { model: managed.model, label: managed.label, url: managed.url, has_key: true } : await readSchoolModel(false);
     const schoolModel = savedSchool && typeof savedSchool === "object" && String(savedSchool.model || "")
       ? {
           model: String(savedSchool.model),
@@ -3402,8 +3403,9 @@ export async function GET(request: NextRequest) {
       results_url: portalOrigins.results,
       models,
       default_model: schoolModel?.model || DEFAULT_MODEL,
-      default_url: DEEPSEEK_BASE,
+      default_url: managed?.url || DEEPSEEK_BASE,
       shared_model: schoolModel,
+      managed_model: managed?.label || null,
       model_config: (savedSchool as Record<string, unknown> | null)?.config_public || null,
       model_presets: PROVIDER_PRESETS,
       is_admin: authorityIsAdmin(current.context),
@@ -3720,6 +3722,7 @@ export async function POST(request: NextRequest) {
       return Response.json({
         ok: true,
         config: publicModelConfig(config),
+        managed_model: portalChain(null, "staff", process.env.GEMINI_API_KEY)?.label || null,
         presets: PROVIDER_PRESETS,
         usage_summary: await modelUsageSummary(),
         is_admin: isAdmin,
@@ -3754,8 +3757,9 @@ export async function POST(request: NextRequest) {
       return Response.json(await clearSchoolModel(), { headers: noStoreHeaders() });
     }
 
-    const suppliedKey = typeof body.provider_key === "string" ? body.provider_key.trim() : "";
-    const suppliedUrl = readProviderUrl(body.provider_url);
+    const managedTurn = Boolean(process.env.GEMINI_API_KEY?.trim()) && body.action !== "test" && body.action !== "models";
+    const suppliedKey = !managedTurn && typeof body.provider_key === "string" ? body.provider_key.trim() : "";
+    const suppliedUrl = managedTurn ? "" : readProviderUrl(body.provider_url);
     const suppliedModel = typeof body.model === "string" ? body.model.trim().replace(/^models\//, "") : "";
     if ((suppliedKey || suppliedUrl) && !isAdmin) throw new IdentityApiError("ASSISTANT_ADMIN_REQUIRED", 403);
     if (suppliedKey && suppliedKey.length > 500) throw new IdentityApiError("ASSISTANT_PROVIDER_KEY_INVALID", 400);
@@ -3763,11 +3767,11 @@ export async function POST(request: NextRequest) {
 
     const effort = ["low", "medium", "high"].includes(String(body.effort || "")) ? String(body.effort) : "";
     // The school's own key only fits the school's own provider host.
-    const anotherHost = Boolean(suppliedUrl) && hostOfUrl(suppliedUrl) !== hostOfUrl(PROVIDER_URL);
+    const school = await schoolModelChain("proprietor");
+    const anotherHost = Boolean(suppliedUrl) && suppliedUrl !== (school?.url || PROVIDER_URL);
     // The model the developer picked for the school, key included. A non-admin
     // account always answers through it, so the proprietor does not need a key.
-    const school = schoolModelSettings(await readSchoolModel(true), "proprietor");
-    const settings: ModelSettings = isAdmin
+    const settings: ModelSettings = isAdmin && !managedTurn
       ? {
           key: suppliedKey || (anotherHost ? "" : school?.key || DEEPSEEK_KEY || GATEWAY_KEY),
           url: suppliedUrl || school?.url || PROVIDER_URL,
