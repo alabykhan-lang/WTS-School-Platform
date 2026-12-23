@@ -409,7 +409,7 @@ export type ProviderFailure = { ok: false; status: number; code: string; detail:
 
 export function providerFailure(status: number, detail: string): ProviderFailure {
   const channelMissing = /no available channel|no channel for model|model not available|not available for/i.test(detail);
-  const outOfCredit = /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail)
+  const outOfCredit = status === 402 || /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail)
     || ([401, 402, 403].includes(status) && /quota|credit|balance/i.test(detail));
   const badKey = status === 400 && /api key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
   const code = outOfCredit

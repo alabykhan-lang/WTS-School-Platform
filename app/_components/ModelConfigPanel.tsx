@@ -291,9 +291,7 @@ export function ModelConfigPanel() {
     <section aria-label="Assistant model configuration">
       <h2>Assistant models</h2>
       <p>
-        One configuration for both assistants. The fallback answers automatically when the
-        primary is rate-limited, busy (5xx) or times out. Keys are write-only and masked;
-        a blank key keeps the saved one.
+        Both assistants normally use the same service. Leave the key blank to keep the saved one.
         {!isAdmin && " You can view this; only the developer account can change it."}
       </p>
       {config?.updated_at && (
@@ -305,8 +303,8 @@ export function ModelConfigPanel() {
 
       <h3>Staff assistant (school default)</h3>
       <SlotEditor
-        title="Staff primary"
-        hint="Answers every staff account, and the proprietor too unless an override is set below."
+        title="Main service"
+        hint="Answers staff questions."
         draft={staffPrimary} saved={config?.staff.primary || null} presets={presets}
         editable={isAdmin} onChange={setStaffPrimary}
         onTest={() => void slotAction("test", "staff", "primary", staffPrimary)}
@@ -317,12 +315,12 @@ export function ModelConfigPanel() {
       <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <input type="checkbox" checked={useFallback} disabled={!isAdmin}
           onChange={(event) => setUseFallback(event.target.checked)} />
-        Use a fallback model for staff
+        Use a backup when the main service is busy or unreachable
       </label>
       {useFallback && (
         <SlotEditor
-          title="Staff fallback"
-          hint="Tried automatically on 429, 5xx, timeout or unreachable."
+          title="Backup service"
+          hint="This does not replace missing credit."
           draft={staffFallback} saved={config?.staff.fallback || null} presets={presets}
           editable={isAdmin} onChange={setStaffFallback}
           onTest={() => void slotAction("test", "staff", "fallback", staffFallback)}
@@ -332,7 +330,7 @@ export function ModelConfigPanel() {
         />
       )}
 
-      <h3 style={{ marginTop: 18 }}>Proprietor assistant override</h3>
+      <h3 style={{ marginTop: 18 }}>Proprietor settings</h3>
       <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <input type="checkbox" checked={useOverride} disabled={!isAdmin}
           onChange={(event) => setUseOverride(event.target.checked)} />
@@ -358,7 +356,7 @@ export function ModelConfigPanel() {
           {usePropFallback && (
             <SlotEditor
               title="Proprietor fallback"
-              hint="Tried automatically on 429, 5xx, timeout or unreachable."
+              hint="This does not replace missing credit."
               draft={propFallback} saved={config?.proprietor?.fallback || null} presets={presets}
               editable={isAdmin} onChange={setPropFallback}
               onTest={() => void slotAction("test", "proprietor", "fallback", propFallback)}

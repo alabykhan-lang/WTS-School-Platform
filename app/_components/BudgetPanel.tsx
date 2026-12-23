@@ -159,7 +159,6 @@ export function BudgetPanel() {
   const [config, setConfig] = useState<BudgetConfig | null>(null);
   const [pricing, setPricing] = useState<PricingRow[]>([]);
   const [audit, setAudit] = useState<Array<{ at: string; by: string; action: string; detail: Record<string, unknown> }>>([]);
-  const [storage, setStorage] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [purchase, setPurchase] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), note: "" });
@@ -173,7 +172,6 @@ export function BudgetPanel() {
     if (value.config) setConfig(value.config as BudgetConfig);
     if (Array.isArray(value.pricing)) setPricing(value.pricing as PricingRow[]);
     if (Array.isArray(value.audit)) setAudit(value.audit as typeof audit);
-    if (typeof value.storage === "string") setStorage(value.storage);
   }
 
   async function load() {
@@ -213,30 +211,11 @@ export function BudgetPanel() {
 
   return (
     <section aria-label="Term token budget">
-      <h2>Term token budget</h2>
-      <p>
-        {summary.academic_session} · {summary.term_label}. Enter the amount actually purchased —
-        any amount, and later purchases add to the same term purse. Each account gets a specific
-        token allowance from its role-weighted share after the reserve, at the current reference
-        model ({summary.reference.provider}/{summary.reference.model}
-        {summary.reference.estimate ? ", estimate price" : ""},{" "}
-        {ngn(summary.reference.blended_ngn_per_million)} per 1M tokens blended).
-        Changing the model does not change anyone&apos;s naira share.
-      </p>
-      {summary.purse_is_placeholder && (
-        <p role="alert">
-          No purchase entered yet: the purse below is the editable placeholder
-          ({ngn(summary.purse_ngn)}), not money received. Enter the real purchase to replace it.
-        </p>
-      )}
-      <p>
-        <strong>Purse {ngn(summary.purse_ngn)}</strong> · token capacity about {tokens(summary.token_capacity)} ·{" "}
-        reserve {summary.reserve_percent}% ({ngn(summary.reserve_ngn)}) ·{" "}
-        pool left {ngn(summary.pool_remaining_ngn)} · used so far {ngn(summary.used_ngn)} ·{" "}
-        {summary.account_count} accounts, total weight {summary.total_weight}
-        {summary.roster_synced ? "" : " (roster not synced yet — assumed weight in use)"}
-        {storage ? ` · storage: ${storage === "budget_rpc" ? "budget tables" : "existing config storage (migration pending)"}` : ""}
-      </p>
+      <h2>Term spending</h2>
+      <p>{summary.academic_session} · {summary.term_label}</p>
+      <p>Record credit only after buying it from the answering service. Entering a purchase here divides it among staff. It does not pay the provider.</p>
+      {summary.purse_is_placeholder && <p role="alert">No purchase recorded yet. These figures are estimates.</p>}
+      <p><strong>Budget: {ngn(summary.purse_ngn)}</strong> · Spent: {ngn(summary.used_ngn)} · Set aside: {ngn(summary.reserve_ngn)} · Left to share: {ngn(summary.pool_remaining_ngn)}</p>
       {summary.warnings_80.length > 0 && (
         <p role="alert">
           At or over 80%: {summary.warnings_80.map((row) => `${row.name} (${row.percent_used}%)`).join(", ")}.
@@ -250,7 +229,7 @@ export function BudgetPanel() {
         </ul>
       )}
 
-      <h3>Add a purchase / top-up purchase</h3>
+      <details><summary>Record a purchase</summary>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10 }}>
         <label><span>Amount purchased (₦)</span>
           <input type="number" min={1} inputMode="numeric" placeholder="10000 or 15000 or any amount"
@@ -276,14 +255,14 @@ export function BudgetPanel() {
             if (value?.ok) setPreview({ amount: previewAmount, summary: value.summary as Summary });
             else setNote(`Preview failed (${value?.code || "unknown error"}).`);
           }}>
-          {busy === "preview" ? "Previewing…" : "Preview allocation"}
+          {busy === "preview" ? "Previewing…" : "Check staff shares"}
         </button>
         <button type="button" disabled={!previewReady || busy === "purchase"}
           onClick={() => void act("purchase", {
             action: "budget_purchase", amount_ngn: previewAmount,
             date: purchase.date, note: purchase.note,
           }, `Purchase of ${ngn(previewAmount)} added. Allowances recalculated; already-used amounts were protected.`)}>
-          Confirm purchase
+          Save purchase record
         </button>
         {!previewReady && previewAmount > 0 && <span style={{ alignSelf: "center", fontSize: 13 }}>Preview first, then confirm.</span>}
       </div>
@@ -310,7 +289,8 @@ export function BudgetPanel() {
         </div>
       )}
 
-      <h3 style={{ marginTop: 18 }}>Every account</h3>
+      </details>
+      <details><summary>Staff allowances</summary>
       <AccountTable
         accounts={summary.accounts}
         onKind={(personId, kind) => void act("kind", {
@@ -318,7 +298,8 @@ export function BudgetPanel() {
         }, "Role updated. Allowances recalculated.")}
       />
 
-      <h3 style={{ marginTop: 18 }}>Top up from reserve / move allowance</h3>
+      </details>
+      <details><summary>Give or transfer credit</summary>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10 }}>
         <label><span>Top up account</span>
           <select value={topup.person_id} style={{ width: "100%" }}
@@ -373,7 +354,8 @@ export function BudgetPanel() {
         Move allowance
       </button>
 
-      <h3 style={{ marginTop: 18 }}>Weekly settlement</h3>
+      </details>
+      <details><summary>Weekly review</summary>
       <p style={{ fontSize: 13 }}>
         Unused allowance above the floor ({config.reclaim_floor_percent}% of each allowance kept
         available) returns to the common pool. Running it twice in one week does nothing the
@@ -404,7 +386,8 @@ export function BudgetPanel() {
         </p>
       )}
 
-      <h3 style={{ marginTop: 18 }}>Budget settings</h3>
+      </details>
+      <details><summary>Change how costs are calculated</summary>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10 }}>
         <label><span>Session</span><input value={config.academic_session} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, academic_session: event.target.value })} /></label>
@@ -499,6 +482,7 @@ export function BudgetPanel() {
         </button>
       </div>
 
+      </details>
       {audit.length > 0 && (
         <>
           <h3 style={{ marginTop: 18 }}>Recent budget changes</h3>

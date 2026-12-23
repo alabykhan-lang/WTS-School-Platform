@@ -111,6 +111,11 @@ test("askWithFailover sends stream:true + preset UA and fails over on 429/5xx/ti
   assert.equal(refused.failure.code, "ASSISTANT_MODEL_KEY_REJECTED");
   assert.equal(calls, 1, "bad key must not fail over");
 
+  const unpaid = await mc.askWithFailover(primary, () => ({ input: [] }), 30000,
+    async () => ({ ok: false, status: 402, text: async () => "" }));
+  assert.equal(unpaid.failure.code, "ASSISTANT_MODEL_QUOTA");
+  assert.equal(unpaid.attempts.length, 1, "billing failure must stay on the default route");
+
   const fetchTimeout = async (url) => {
     if (url.includes("openminds")) {
       const error = new Error("timed out"); error.name = "TimeoutError"; throw error;

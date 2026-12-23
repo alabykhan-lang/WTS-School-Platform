@@ -105,16 +105,29 @@ function friendly(code?: string) {
     STAFF_SESSION_NOT_ACTIVE: "Your Staff Portal session has ended. Sign in again.",
     STAFF_ASSISTANT_NOT_READY: "Your personal assistant is being set up by management. Please try again later.",
     STAFF_ASSISTANT_DISABLED: "Management has switched the staff assistant off for your account.",
-    STAFF_ASSISTANT_READS_DISABLED: "Management has switched assistant reads off for your account.",
+    STAFF_ASSISTANT_READS_DISABLED: "Management has turned off access to records for your account.",
     STAFF_ASSISTANT_DAILY_CAP: "You have reached today's assistant limit. It resets tomorrow.",
     ASSISTANT_BUDGET_EXHAUSTED: "You have used your assistant allowance for this term. Ask management to top it up from the reserve or add a new purchase.",
-    ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school assistant model is not configured yet. Please tell management.",
+    ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school has not connected the assistant yet. Please tell management.",
+    ASSISTANT_MODEL_QUOTA: "The service that answers questions needs more credit. Please tell management. This is separate from your daily limit.",
+    ASSISTANT_MODEL_RATE_LIMITED: "Too many questions at once. Please wait a minute and try again.",
+    ASSISTANT_MODEL_KEY_REJECTED: "The service did not accept the school’s sign-in details. Please tell management.",
+    ASSISTANT_MODEL_TIMEOUT: "The answer took too long. Try asking one shorter question.",
+    ASSISTANT_MODEL_UNREACHABLE: "The school could not reach the answering service. Please try again later.",
+    ASSISTANT_MODEL_BUSY: "The answering service is busy. Please try again shortly.",
+    ASSISTANT_MODEL_NOT_FOUND: "The school’s chosen service is unavailable. Please tell management.",
+    ASSISTANT_MODEL_UNAVAILABLE: "The school’s chosen service is unavailable. Please tell management.",
+    ASSISTANT_MODEL_REQUEST_FAILED: "The service could not answer this request. Try a shorter question or remove attachments.",
+    ASSISTANT_MODEL_INVALID_RESPONSE: "No readable answer came back. Please try again.",
+    STAFF_ASSISTANT_TOOL_LIMIT: "I couldn’t finish all the checks. Ask about one item at a time.",
+    STAFF_ASSISTANT_CONFIG_INVALID: "Check the daily limit. Enter a whole number from 0 to 10,000.",
+    IDENTITY_SERVICE_UNAVAILABLE: "The portal is temporarily unavailable. Please try again shortly.",
     ATTACHMENT_TOO_MANY: "Attach no more than 4 files per message.",
     ATTACHMENT_TOO_LARGE: "That attachment is too large. Each file must be 4 MB or less, 8 MB in total.",
     ATTACHMENT_UNSUPPORTED: "That file type is not supported. Attach PNG, JPG, WebP or GIF images, or PDF, DOCX, XLS, XLSX, TXT or CSV files.",
     ATTACHMENT_UNREADABLE: "That file could not be read here. Try a DOCX, TXT or CSV copy, or paste the text.",
   };
-  return map[code || ""] || "Something went wrong. Please try again.";
+  return map[code || ""] || "The assistant couldn’t finish this request. Check your connection and try again.";
 }
 
 async function post(body: Record<string, unknown>) {
@@ -166,13 +179,13 @@ async function compressImage(file: File): Promise<File> {
   }
 }
 
-function TriSelect({ value, onChange, label }: { value: boolean | null; onChange: (v: boolean | null) => void; label: string }) {
+function TriSelect({ school, value, onChange, label }: { school: boolean; value: boolean | null; onChange: (v: boolean | null) => void; label: string }) {
   return (
     <label className="sa-field">
       <span>{label}</span>
       <select value={value === null ? "inherit" : value ? "on" : "off"}
         onChange={(e) => onChange(e.target.value === "inherit" ? null : e.target.value === "on")}>
-        <option value="inherit">Inherit</option>
+        {!school && <option value="inherit">Use usual setting</option>}
         <option value="on">On</option>
         <option value="off">Off</option>
       </select>
@@ -180,8 +193,9 @@ function TriSelect({ value, onChange, label }: { value: boolean | null; onChange
   );
 }
 
-function OverrideEditor({ title, initial, onSave }: {
+function OverrideEditor({ school = false, title, initial, onSave }: {
   title: string;
+  school?: boolean;
   initial: Override;
   onSave: (policy: Override) => Promise<boolean>;
 }) {
@@ -192,20 +206,20 @@ function OverrideEditor({ title, initial, onSave }: {
     <div className="sa-config-row">
       <strong>{title}</strong>
       <div className="sa-config-fields">
-        <TriSelect label="Assistant" value={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} />
-        <TriSelect label="Reads" value={draft.reads_enabled} onChange={(v) => setDraft({ ...draft, reads_enabled: v })} />
-        <TriSelect label="Writes" value={draft.writes_enabled} onChange={(v) => setDraft({ ...draft, writes_enabled: v })} />
+        <TriSelect school={school} label="Assistant" value={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} />
+        <TriSelect school={school} label="View records" value={draft.reads_enabled} onChange={(v) => setDraft({ ...draft, reads_enabled: v })} />
+        <TriSelect school={school} label="Make changes after confirmation" value={draft.writes_enabled} onChange={(v) => setDraft({ ...draft, writes_enabled: v })} />
         <label className="sa-field">
-          <span>Daily cap</span>
-          <input type="number" min={0} max={10000} placeholder="Inherit"
+          <span>Questions per day</span>
+          <input type="number" min={0} max={10000} placeholder={school ? "Required" : "Use usual limit"}
             value={draft.daily_cap ?? ""}
             onChange={(e) => setDraft({ ...draft, daily_cap: e.target.value === "" ? null : Number(e.target.value) })} />
         </label>
-        <button type="button" className="sa-btn" disabled={saving} onClick={async () => {
+        <button type="button" className="sa-btn" disabled={saving || (school && draft.daily_cap === null)} onClick={async () => {
           setSaving(true); setSaved(false);
           const proposed = await onSave(draft);
           setSaving(false); setSaved(proposed);
-        }}>{saving ? "Saving…" : saved ? "Saved" : "Save"}</button>
+        }}>{saving ? "Preparing…" : saved ? "Review in chat" : "Review changes"}</button>
       </div>
     </div>
   );
@@ -227,6 +241,9 @@ export function StaffAssistantClient({
   const messages = active?.messages ?? [];
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState("");
+  const [target, setTarget] = useState("");
+  const [configError, setConfigError] = useState("");
   const [config, setConfig] = useState<Config | null>(null);
   const [drafts, setDrafts] = useState<ExamDraft[]>([]);
   const [openDraft, setOpenDraft] = useState<ExamDraft | null>(null);
@@ -388,7 +405,7 @@ export function StaffAssistantClient({
     setBusy(false);
     finishApproval(index, payload.ok
         ? approval.scope
-          ? `Saved: ${approval.label}. Verified from the policy record.`
+          ? `Saved: ${approval.label}. Settings checked.`
           : approval.kind === "exam_draft_save"
             ? "Draft saved. Review it in My exam drafts below, approve it yourself, then submit it yourself — nothing has been submitted yet."
             : `Saved and verified: ${approval.summary || approval.label}`
@@ -440,7 +457,9 @@ export function StaffAssistantClient({
   async function loadConfig() {
     setShowConfig(true);
     if (config) return;
-    const { payload } = await post({ action: "config_read" });
+    setConfigError("");
+    const { payload } = await post({ action: "config_read" }).catch(() => ({ payload: { ok: false } }));
+    if (!payload.ok) setConfigError("Settings couldn’t load. Close and reopen them to try again.");
     if (payload.ok) setConfig(payload as Config);
   }
 
@@ -451,12 +470,20 @@ export function StaffAssistantClient({
       .catch(() => ({ payload: { ok: false } as Record<string, unknown> }));
     setBusy(false);
     if (payload.ok && payload.approval) {
+      setShowConfig(false);
+      const approval = payload.approval as Approval;
+      const account = config?.accounts?.find((a) => a.person_id === key);
+      const label = scope === "default" ? "All staff" : scope === "role" ? key.replaceAll("_", " ") : [account?.full_name, account?.staff_number].filter(Boolean).join(" · ") || "Selected staff member";
+      const describe = (value: unknown) => value == null ? "usual setting" : typeof value === "boolean" ? (value ? "on" : "off") : String(value);
+      const before = approval.before as Partial<Override> | null;
+      const fields = { enabled: "Assistant", reads_enabled: "View records", writes_enabled: "Make changes after confirmation", daily_cap: "Questions per day" };
+      const summary = (Object.keys(fields) as (keyof Override)[]).map((field) =>
+        `${fields[field]}: ${describe(before?.[field])} → ${describe(approval.policy?.[field])}`).join(" · ");
       chats.update(chats.activeId, [...messages, {
-        role: "assistant",
-        content: `Review ${scope}${key ? ` ${key}` : ""}: ${JSON.stringify((payload.approval as Approval).before ?? "inherited / none")} → ${JSON.stringify((payload.approval as Approval).policy || {})}. Nothing changes until you confirm.`,
-        approval: payload.approval as Approval,
+        role: "assistant", content: `Review settings for ${label}. Nothing changes until you confirm.`,
+        approval: { ...approval, label, summary },
       }]);
-      return false;
+      return true;
     }
     chats.update(chats.activeId, [...messages, { role: "assistant", content: friendly(String(payload.code || "")) }]);
     return false;
@@ -482,6 +509,40 @@ export function StaffAssistantClient({
   const disabled = !context.is_management && policy && (!policy.enabled || !policy.reads_enabled);
   const subjects = context.allocations?.subjects || [];
   const classes = context.allocations?.classes || [];
+
+  const options = section === "role"
+    ? (config?.known_roles || []).map((role) => ({ id: role, name: role.replaceAll("_", " "), policy: config?.roles?.find((row) => row.role_code === role) }))
+    : (config?.accounts || []).map((a) => ({ id: a.person_id, name: [a.full_name, a.staff_number, a.designation].filter(Boolean).join(" · "), policy: a.override }));
+  const selected = options.find((option) => option.id === target);
+  const managementSettings = context.is_management && showConfig && (
+    <section className="sa-card sa-config" aria-label="Assistant management settings">
+      {!config ? <p role="status">{configError || "Loading settings…"}</p> : <>
+        <p>Choose what to manage. Changes to access need your confirmation in chat.</p>
+        {Object.entries({ default: "All staff", role: "Staff by role", account: "One staff member", budget: "Spending and allowances", connection: "Answering service" }).map(([id, name]) => (
+          <div key={id}>
+            <button type="button" className="sa-section" aria-expanded={section === id} onClick={() => { setSection(section === id ? "" : id); setTarget(""); }}>
+              {name}<span aria-hidden="true">{section === id ? "−" : "+"}</span>
+            </button>
+            {section === id && <div className="sa-section-body">
+              {id === "default" && config.default && <OverrideEditor school title="Usual settings for current and new staff" initial={config.default} onSave={(p) => saveConfig("default", "", p)} />}
+              {(id === "role" || id === "account") && <>
+                <p>Choose “Use usual setting” or leave the limit blank to follow the wider rules.</p>
+                <label className="sa-field">{id === "role" ? "Role" : "Staff member"}
+                  <select value={target} onChange={(event) => setTarget(event.target.value)}>
+                    <option value="">Choose…</option>
+                    {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                  </select>
+                </label>
+                {selected && <OverrideEditor key={target} title={selected.name} initial={selected.policy || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }} onSave={(p) => saveConfig(id, target, p)} />}
+              </>}
+              {id === "budget" && <BudgetPanel />}
+              {id === "connection" && <><p>If answers stop because credit has run out, check the balance with the service provider. Changing staff allowances does not buy credit.</p><details><summary>Technical setup</summary><ModelConfigPanel /></details></>}
+            </div>}
+          </div>
+        ))}
+      </>}
+    </section>
+  );
 
   if (mode === "panel" || mode === "page") {
     const archived = chats.threads.filter((thread) => thread.archived);
@@ -589,18 +650,10 @@ export function StaffAssistantClient({
         <details className="assistant-info">
           <summary aria-label="Assistant information and settings"><span aria-hidden="true">ⓘ</span> About & settings</summary>
           <p>Assistant help for the work available to your account.</p>
-          <p>{policy?.writes_enabled ? "Changes require your confirmation." : "Questions and reads are available; changes are off."}</p>
+          <p>{policy?.writes_enabled ? "Changes require your confirmation." : "You can ask questions and view records. Changes are off."}</p>
           <BudgetBar budget={context.budget} purseIsPlaceholder={context.purse_is_placeholder} />
           {context.is_management && <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>{showConfig ? "Hide management settings" : "Management settings"}</button>}
-          {showConfig && config && <section className="sa-card sa-config" aria-label="Assistant management settings">
-            <BudgetPanel />
-            <ModelConfigPanel />
-            <h2>Default for all staff</h2>
-            <p>New accounts inherit this default. Proposed changes still need confirmation.</p>
-            {config.default && <OverrideEditor title="Default for all staff" initial={config.default} onSave={(p) => saveConfig("default", "", { enabled: p.enabled ?? true, reads_enabled: p.reads_enabled ?? true, writes_enabled: p.writes_enabled ?? false, daily_cap: p.daily_cap ?? 30 })} />}
-            <h2>Role overrides</h2>{(config.known_roles || []).map((role) => { const existing = (config.roles || []).find((item) => item.role_code === role); return <OverrideEditor key={role} title={role.replaceAll("_", " ")} initial={existing || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }} onSave={(p) => saveConfig("role", role, p)} />; })}
-            <h2>Account overrides</h2>{(config.accounts || []).map((account) => <OverrideEditor key={account.person_id} title={`${account.full_name}${account.staff_number ? ` · ${account.staff_number}` : ""}`} initial={account.override || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }} onSave={(p) => saveConfig("account", account.person_id, p)} />)}
-          </section>}
+          {managementSettings}
         </details>
         {mode === "page" && <p className="assistant-back-link"><Link href="/workspace">Back to Staff Portal</Link></p>}
       </div>
@@ -624,48 +677,17 @@ export function StaffAssistantClient({
         </div>
         <p className="sa-scope">
           This assistant only sees your own account: {(context.tools || []).map((t) => TOOL_LABELS[t] || t).join(" · ") || "nothing right now"}.
-          {policy && !policy.writes_enabled && !context.is_management ? " Writes are off by management default; reads and general questions still work." : " Every change needs your confirmation tap first."}
+          {policy && !policy.writes_enabled && !context.is_management ? " You can ask questions and view records, but cannot make changes." : " Every change needs your confirmation tap first."}
           {context.is_management ? <> Management: your full <Link href="/assistant">School Assistant</Link> is unchanged.</> : null}
         </p>
         {context.is_management && (
           <button type="button" className="sa-btn sa-btn-ghost" onClick={() => (showConfig ? setShowConfig(false) : void loadConfig())}>
-            {showConfig ? "Hide assistant configuration" : "Assistant configuration (management)"}
+            {showConfig ? "Hide management settings" : "Management settings"}
           </button>
         )}
       </header>
 
-      {showConfig && config && (
-        <section className="sa-card sa-config" aria-label="Assistant configuration">
-          <BudgetPanel />
-          <ModelConfigPanel />
-          <h2>Management default</h2>
-          <p>Every account, including new accounts, inherits this unless a role or account override below says otherwise. Defaults: reads on, writes off.</p>
-          {config.default && (
-            <OverrideEditor title="Default for all staff"
-              initial={config.default}
-              onSave={(p) => saveConfig("default", "", {
-                enabled: p.enabled ?? true, reads_enabled: p.reads_enabled ?? true,
-                writes_enabled: p.writes_enabled ?? false, daily_cap: p.daily_cap ?? 30,
-              })} />
-          )}
-          <h2>Role overrides</h2>
-          {(config.known_roles || []).map((role) => {
-            const existing = (config.roles || []).find((r) => r.role_code === role);
-            return (
-              <OverrideEditor key={role} title={role.replaceAll("_", " ")}
-                initial={existing || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }}
-                onSave={(p) => saveConfig("role", role, p)} />
-            );
-          })}
-          <h2>Account overrides</h2>
-          {(config.accounts || []).map((account) => (
-            <OverrideEditor key={account.person_id}
-              title={`${account.full_name}${account.staff_number ? ` · ${account.staff_number}` : ""}${account.designation ? ` · ${account.designation}` : ""}`}
-              initial={account.override || { enabled: null, reads_enabled: null, writes_enabled: null, daily_cap: null }}
-              onSave={(p) => saveConfig("account", account.person_id, p)} />
-          ))}
-        </section>
-      )}
+      {managementSettings}
 
       {drafts.length > 0 && (
         <section className="sa-card" aria-label="My exam drafts">

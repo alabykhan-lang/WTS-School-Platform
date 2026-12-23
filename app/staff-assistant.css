@@ -154,3 +154,9 @@
   .assistant-greeting { font-size: 16px; }
   .assistant-panel-top { padding-top: 8px; padding-bottom: 8px; }
 }
+.sa-config .sa-section { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; min-height:44px; margin-top:6px; padding:10px 12px; border:0; border-radius:10px; background:#edf8f4; color:#1a2a4a; font:inherit; font-size:14px; font-weight:700; text-align:left; cursor:pointer; }
+.sa-config .sa-section[aria-expanded=true] { background:#0f766e; color:white; }
+.sa-section-body { padding:8px 2px; overflow:auto; overflow-wrap:anywhere; font-size:14px; }
+.sa-section-body .sa-field { min-width:0; max-width:100%; flex:1 1 180px; }
+.sa-section-body .sa-field :is(select,input) { box-sizing:border-box; width:100%; min-height:44px; }
+.sa-section-body summary { cursor:pointer; padding:12px 0; }
