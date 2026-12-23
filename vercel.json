@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "alias": ["wts-school-platform.vercel.app", "waytosuccessschools.vercel.app"],
   "outputDirectory": ".next",
   "headers": [
     {

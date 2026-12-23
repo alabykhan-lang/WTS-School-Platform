@@ -225,6 +225,7 @@ function isApprovedPortalOrigin(value: string) {
     return parsed.protocol === "https:"
       && (
         host === "portal.waytosuccessschools.com"
+        || host === "waytosuccessschools.vercel.app"
         || host === "wts-school-platform.vercel.app"
         || /^wts-school-platform-[a-z0-9-]+\.vercel\.app$/.test(host)
       );
