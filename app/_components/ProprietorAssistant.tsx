@@ -61,31 +61,20 @@ async function shareSchoolModel(input: { model: string; label?: string; url?: st
     return null;
   }
 }
-/** Provider errors arrive as raw JSON; keep the one sentence the provider sent. */
-function saidText(raw: unknown) {
-  const text = String(raw || "").trim();
-  if (!text) return "";
-  try {
-    const raw = JSON.parse(text) as unknown;
-    const parsed = (Array.isArray(raw) ? raw[0] : raw) as { error?: { message?: string } | string; message?: string } | undefined;
-    const inner = typeof parsed?.error === "string" ? parsed.error : parsed?.error?.message || parsed?.message || "";
-    if (inner) return ` ${inner}`;
-  } catch { /* not JSON */ }
-  return ` ${text.slice(0, 200)}`;
-}
+
 
 const ERRORS: Record<string, string> = {
-  ASSISTANT_MODEL_KEY_REJECTED: "The API key was rejected. Check the key in Models.",
-  ASSISTANT_MODEL_NOT_FOUND: "The model name was not found. Check the model ID in Models.",
-  ASSISTANT_MODEL_UNAVAILABLE: "This key cannot reach that model. Fetch the models the key supports and pick one.",
+  ASSISTANT_MODEL_KEY_REJECTED: "The service did not accept the school’s sign-in details. Ask the administrator to check the connection.",
+  ASSISTANT_MODEL_NOT_FOUND: "The chosen model was not found. Please tell the administrator.",
+  ASSISTANT_MODEL_UNAVAILABLE: "The school does not have access to this model. Please tell the administrator.",
   ASSISTANT_MODEL_RATE_LIMITED: "The provider is limiting requests. Wait a moment and try again.",
   ASSISTANT_MODEL_BUSY: "The provider is busy right now. Try again in a moment, or pick another model.",
   ASSISTANT_MODEL_TIMEOUT: "The model took too long to answer. Try again.",
   ASSISTANT_MODEL_UNREACHABLE: "The provider could not be reached from the school server.",
-  ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "Add a model API key in Models.",
-  ASSISTANT_MODEL_QUOTA: "This model's credit has run out. Top up that key or switch to another model.",
-  ASSISTANT_MODEL_REQUEST_FAILED: "The model could not answer. Check the model settings in Models.",
-  ASSISTANT_PROVIDER_URL_INVALID: "The endpoint address is not a valid https chat-completions address.",
+  ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school has not connected the assistant yet.",
+  ASSISTANT_MODEL_QUOTA: "The answering service needs more credit. This is separate from staff allowances.",
+  ASSISTANT_MODEL_REQUEST_FAILED: "The service could not answer. Try a shorter question or remove the attachment.",
+  ASSISTANT_PROVIDER_URL_INVALID: "Check the service address. It must start with https://.",
   ASSISTANT_ADMIN_REQUIRED: "Model settings are available to the developer account only.",
   ASSISTANT_MODEL_NOT_AVAILABLE: "That model name is too long or invalid.",
   STAFF_SESSION_REQUIRED: "Your sign-in expired. Reload the page and sign in again.",
@@ -1072,7 +1061,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       const value = await response.json();
       if (value?.ok) setTest({ state: "pass", message: `Connected in ${value.ms} ms. The key and model work.` });
       else if (value?.code === "ASSISTANT_MODEL_UNAVAILABLE") { setTest({ state: "fail", message: ERRORS[value.code] }); await fetchModels(); }
-      else setTest({ state: "fail", message: `${ERRORS[value?.code] || "Connection failed."}${saidText(value?.detail)}` });
+      else setTest({ state: "fail", message: `${ERRORS[value?.code] || "Connection failed."}` });
     } catch {
       setTest({ state: "fail", message: "The test could not run. Check your connection." });
     }
@@ -1092,7 +1081,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         if (value.models.length && !value.models.includes(form.id.trim())) setForm((current) => ({ ...current, id: value.models[0] }));
         setTest(value.models.length ? { state: "pass", message: `${value.models.length} model${value.models.length === 1 ? "" : "s"} available to this key. Pick one below.` } : { state: "fail", message: "That key returned no text models." });
       } else {
-        setTest({ state: "fail", message: value?.detail ? `${ERRORS[value.code] || "Could not list models."} ${value.detail}` : ERRORS[value?.code] || "Could not list models." });
+        setTest({ state: "fail", message: ERRORS[value?.code] || "Could not list models." });
       }
     } catch {
       setTest({ state: "fail", message: "The model list could not be fetched. Check your connection." });
@@ -1106,7 +1095,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
       const response = await fetch("/api/assistant", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "test", provider_key: settings.providerKey, provider_url: settings.providerUrl, model: settings.defaultModel }) });
       const value = await response.json();
       if (value?.ok) setTest({ state: "pass", message: `The saved key and address answered in ${value.ms} ms through ${hostOf(settings.providerUrl || DEFAULT_URL)}.` });
-      else setTest({ state: "fail", message: `${ERRORS[value?.code] || "The saved setting failed."}${value?.detail ? ` ${String(value.detail).slice(0, 180)}` : ""}` });
+      else setTest({ state: "fail", message: `${ERRORS[value?.code] || "The saved setting failed."}` });
     } catch { setTest({ state: "fail", message: "The test could not reach the school server. Check your connection." }); }
   }
 
@@ -1273,7 +1262,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     if (response.status === 401 || response.status === 403) return { ok: false, detail: "Your sign-in expired. Reload the page and sign in again." };
     const answer = value?.items?.[0];
     if (!response.ok || !value?.ok || !answer) return { ok: false, detail: value?.detail || "That file could not be read." };
-    if (answer.ok === false) return { ok: false, detail: answer.detail || "I could not read any names or marks from that photo. A handwritten sheet cannot be read; type the marks or send the sheet as Excel or CSV." };
+    if (answer.ok === false) return { ok: false, detail: answer.detail || "I could not read any names or marks from that photo. Try a clearer photo, type the marks or send a spreadsheet." };
     return { ...answer, ok: true };
   }
 
@@ -1476,7 +1465,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
     // Store only a resume pointer after enqueue, never messages or file text.
     let settled = false;
     setBusy(true); setBusyThread(threadId); setNotice("");
-    const host = hostOf(settings.providerUrl || DEFAULT_URL);
+
 
     const deliver = (value: Record<string, unknown>) => {
       const answer = String(value.text || "Done.");
@@ -1523,7 +1512,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
             startValue = await response.json();
             if (!response.ok || !startValue?.ok) {
               const code = String(startValue?.code || "ASSISTANT_REQUEST_FAILED");
-              throw new Error(`${messageFor(code, "The request failed.")}${saidText(startValue?.detail)}`);
+              throw new Error(`${messageFor(code, "The request failed.")}`);
             }
             break;
           } catch (caught) {
@@ -1588,13 +1577,13 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           const payload = (value.result && typeof value.result === "object" ? value.result : {}) as Record<string, unknown>;
           if (!payload.ok) {
             const code = String(payload.code || "ASSISTANT_REQUEST_FAILED");
-            throw new Error(`${messageFor(code, "The request failed.")}${saidText(payload.detail)}`);
+            throw new Error(`${messageFor(code, "The request failed.")}`);
           }
           deliver(payload);
           return;
         }
       }
-      throw new Error(`${host} did not answer in time, so the request was stopped. Try again.`);
+      throw new Error(`The service did not answer in time, so the request was stopped. Try again.`);
     } catch (error) {
       settled = true;
       // "Failed to fetch" is a dropped connection, not an answer; say it in
@@ -1606,7 +1595,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
           : "";
       const failed = dropped || (error instanceof Error && error.message && !error.message.startsWith("ASSISTANT_")
         ? error.message
-        : `${messageFor("ASSISTANT_REQUEST_FAILED", "The request failed.")} The server was ${host}.`);
+        : `${messageFor("ASSISTANT_REQUEST_FAILED", "The request failed.")}`);
       setNotice(bannerText(config?.is_owner === true));
       updateThread(threadId, [...messages, { role: "assistant", content: failed, failed: true }]);
     } finally {

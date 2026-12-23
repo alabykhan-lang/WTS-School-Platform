@@ -147,16 +147,23 @@ const SEED_DATE = "2026-12-22";
  * clearly-labelled estimates so relay use still carries a cost estimate
  * against the purse. All rows are management-editable.
  */
+const geminiLite: PricingRow = {
+  provider: "gemini", model: "gemini-3.5-flash-lite", input_miss: 0.30, input_hit: 0.03,
+  output: 2.50, currency: "USD", fx: null, effective_date: "2026-12-23", estimate: false,
+  note: "Gemini 3.5 Flash Lite",
+};
+
 export const SEED_PRICING: PricingRow[] = [
+  geminiLite,
   { provider: "deepseek", model: "deepseek-v4.1-flash", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: false, note: "DeepSeek V4.1 Flash off-peak" },
   { provider: "deepseek", model: "deepseek-v4-pro", input_miss: 0.66, input_hit: 0.022, output: 1.98, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: false, note: "DeepSeek V4 Pro off-peak" },
   { provider: "deepseek", model: "deepseek-chat", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Priced as V4.1 Flash until edited" },
   { provider: "deepseek", model: "deepseek-reasoner", input_miss: 0.66, input_hit: 0.022, output: 1.98, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Priced as V4 Pro until edited" },
-  { provider: "yeta", model: "deepseek-v4.1-flash", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Relay estimate at DeepSeek Flash rate" },
-  { provider: "vaaya", model: "deepseek/deepseek-v4-flash:free", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Free relay, estimated at DeepSeek Flash rate" },
-  { provider: "fosta", model: "gpt-6.2-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Free relay estimate — edit to the real replacement cost" },
-  { provider: "xingchiapi", model: "gpt-6.1-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Free relay estimate — edit to the real replacement cost" },
-  { provider: "openminds", model: "gpt-6.1-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Free relay estimate — edit to the real replacement cost" },
+  { provider: "yeta", model: "deepseek-v4.1-flash", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimate based on DeepSeek Flash prices" },
+  { provider: "vaaya", model: "deepseek/deepseek-v4-flash:free", input_miss: 0.15, input_hit: 0.003, output: 0.6, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimate based on DeepSeek Flash prices" },
+  { provider: "fosta", model: "gpt-6.2-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimated cost. Enter the actual price when known." },
+  { provider: "xingchiapi", model: "gpt-6.1-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimated cost. Enter the actual price when known." },
+  { provider: "openminds", model: "gpt-6.1-sol", input_miss: 0.5, input_hit: 0.05, output: 3, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimated cost. Enter the actual price when known." },
   { provider: "openai", model: "gpt-5", input_miss: 1.25, input_hit: 0.125, output: 10, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimate until edited" },
   { provider: "openai", model: "gpt-5-mini", input_miss: 0.25, input_hit: 0.025, output: 2, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimate until edited" },
   { provider: "gemini", model: "gemini-2.5-pro", input_miss: 1.25, input_hit: 0.31, output: 10, currency: "USD", fx: null, effective_date: SEED_DATE, estimate: true, note: "Estimate until edited" },
@@ -183,6 +190,12 @@ function str(value: unknown, max = 160): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+const oldPriceNotes = new Map<string, string>([
+  ["Relay estimate at DeepSeek Flash rate", "Estimate based on DeepSeek Flash prices"],
+  ["Free relay, estimated at DeepSeek Flash rate", "Estimate based on DeepSeek Flash prices"],
+  ["Free relay estimate — edit to the real replacement cost", "Estimated cost. Enter the actual price when known."],
+]);
+
 export function cleanPricingRow(raw: unknown): PricingRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
@@ -199,7 +212,7 @@ export function cleanPricingRow(raw: unknown): PricingRow | null {
     fx: row.fx === null || row.fx === undefined || row.fx === "" ? null : num(row.fx, 0, 0, 1000000) || null,
     effective_date: /^\d{4}-\d{2}-\d{2}$/.test(str(row.effective_date, 10)) ? str(row.effective_date, 10) : SEED_DATE,
     estimate: row.estimate === true,
-    note: str(row.note, 200),
+    note: oldPriceNotes.get(String(row.note)) ?? str(row.note, 200),
   };
 }
 
@@ -259,6 +272,11 @@ export function cleanBudgetState(raw: unknown): BudgetState {
   const pricing = Array.isArray(row.pricing)
     ? row.pricing.map(cleanPricingRow).filter((item): item is PricingRow => Boolean(item)).slice(0, 200)
     : [];
+  // Existing budgets store their own price list. Keep any school-edited rate.
+  if (pricing.length && pricing.length < 200 && !pricing.some(item =>
+    item.provider === geminiLite.provider && modelKey(item.model) === geminiLite.model)) {
+    pricing.push({ ...geminiLite });
+  }
   const terms: Record<string, TermBudget> = {};
   const rawTerms = row.terms && typeof row.terms === "object" ? row.terms as Record<string, unknown> : {};
   for (const [key, value] of Object.entries(rawTerms).slice(0, 24)) {
@@ -376,6 +394,7 @@ export function pricingFor(state: BudgetState, provider: string, model: string):
   const m = modelKey(model || "");
   const rows = state.pricing;
   return rows.find((row) => row.provider === p && modelKey(row.model) === m)
+    || (p === geminiLite.provider && m === geminiLite.model ? geminiLite : null)
     || rows.find((row) => modelKey(row.model) === m && m !== "")
     || rows.find((row) => row.provider === p && row.model === "*")
     || rows.find((row) => row.provider === "*" && row.model === "*")

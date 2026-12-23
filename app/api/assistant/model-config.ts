@@ -248,7 +248,8 @@ function cleanSlot(raw: unknown): ModelSlot | null {
   if (!model) return null;
   let url = "";
   try { url = normaliseProviderUrl(row.url); } catch { url = ""; }
-  const provider = String(row.provider || presetForUrl(url)?.id || "custom").slice(0, 40);
+  const provider = presetForUrl(url)?.id === "gemini" ? "gemini"
+    : String(row.provider || presetForUrl(url)?.id || "custom").slice(0, 40);
   const preset = presetById(provider);
   if (!url && preset?.url) url = preset.url;
   return {
@@ -334,7 +335,8 @@ export function resolveModelChain(
 export function portalChain(config: SchoolModelConfig | null, scope: ModelScope, secret?: string): ModelSettings | null {
   const saved = resolveModelChain(config, scope);
   const key = secret?.trim();
-  if (!key) return saved;
+  // An explicit admin save takes precedence over the deployment default.
+  if (!key || (saved?.url === presetById("gemini")?.url && saved?.model === presetById("gemini")?.defaultModel)) return saved;
   const google = presetById("gemini")!;
   const backup = (scope === "proprietor" ? slotSettings(config?.proprietor?.fallback ?? null) : null)
     ?? slotSettings(config?.staff.fallback ?? null) ?? saved;
@@ -403,6 +405,9 @@ export function mergeModelConfig(
     };
   };
   const staff = mergeScope(body.staff, existing?.staff || { primary: null, fallback: null });
+  // A primary-only switch must not discard the school's existing backup service.
+  if (staff.primary?.provider === "gemini" && !staff.fallback && existing?.staff.primary?.provider === "xingchiapi"
+    && !Object.hasOwn(body.staff || {}, "fallback")) staff.fallback = existing.staff.primary;
   let proprietor: ModelScopeConfig | null = existing?.proprietor || null;
   if ("proprietor" in body) {
     proprietor = body.proprietor === null
@@ -420,13 +425,27 @@ export function mergeModelConfig(
 
 export type ProviderToolCall = { id: string; name: string; args: string; extra?: Record<string, unknown> };
 export type ProviderTurn = { text: string; calls: ProviderToolCall[]; usage: unknown };
-export type ProviderFailure = { ok: false; status: number; code: string; detail: string };
+export type ProviderFailure = { ok: false; status: number; code: string; detail: string; retryEffort?: boolean; retryResponses?: boolean };
+
+export function serviceMessage(code: string): string {
+  switch (code) {
+    case "ASSISTANT_MODEL_KEY_REJECTED": return "The service did not accept the school’s sign-in details. Ask the administrator to check the connection.";
+    case "ASSISTANT_MODEL_QUOTA": return "The answering service needs more credit. Changing staff allowances will not add credit.";
+    case "ASSISTANT_MODEL_TIMEOUT": return "The reply took too long. Please try again.";
+    case "ASSISTANT_MODEL_RATE_LIMITED":
+    case "ASSISTANT_MODEL_BUSY": return "The answering service is busy. Please try again shortly.";
+    case "ASSISTANT_MODEL_NOT_FOUND":
+    case "ASSISTANT_MODEL_UNAVAILABLE": return "The selected model is unavailable. Ask the administrator to check the service settings.";
+    case "ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED": return "The school has not connected this service yet.";
+    default: return "The service could not answer. Try a shorter question or remove the attachment.";
+  }
+}
 
 export function providerFailure(status: number, detail: string): ProviderFailure {
   const channelMissing = /no available channel|no channel for model|model not available|not available for/i.test(detail);
-  const outOfCredit = status === 402 || /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail)
+  const outOfCredit = status === 402 || (status !== 429 && /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail))
     || ([401, 402, 403].includes(status) && /quota|credit|balance/i.test(detail));
-  const badKey = status === 400 && /api key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
+  const badKey = status === 400 && /api[_ ]key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
   const code = outOfCredit
     ? "ASSISTANT_MODEL_QUOTA"
     : channelMissing
@@ -440,11 +459,15 @@ export function providerFailure(status: number, detail: string): ProviderFailure
             : status === 503
               ? "ASSISTANT_MODEL_BUSY"
               : "ASSISTANT_MODEL_REQUEST_FAILED";
-  return { ok: false, status, code, detail: detail.slice(0, 400) };
+  return { ok: false, status, code, detail: serviceMessage(code),
+    ...(/effort|reasoning|unknown|unexpected|unsupported/i.test(detail) ? { retryEffort: true } : {}),
+    ...(/responses/i.test(detail) ? { retryResponses: true } : {}),
+  };
 }
 
 /** Fail over only on transient provider trouble, never on a bad key/model. */
 export function isFailoverFailure(failure: ProviderFailure): boolean {
+  if (failure.code === "ASSISTANT_MODEL_QUOTA") return false;
   return failure.status === 429
     || failure.status >= 500
     || failure.code === "ASSISTANT_MODEL_TIMEOUT"
@@ -475,6 +498,49 @@ export function readChatTurn(payload: Record<string, unknown>): ProviderTurn {
     }),
     usage: payload.usage || null,
   };
+}
+
+// Chat streams carry indexed, interleaved function arguments. Do not dispatch
+// partial tool calls if a connection ends before the turn is complete.
+function parseChatStream(raw: string): { turn: ProviderTurn } | { failure: ProviderFailure } {
+  const calls = new Map<number, ProviderToolCall>();
+  let text = "", complete = false, usage: unknown = null;
+  const invalid = { failure: providerFailure(502, "The answer was interrupted. Please try again.") };
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    const data = line.slice(5).trim();
+    if (data === "[DONE]") { complete = true; break; }
+    if (!data) continue;
+    try {
+      const event = JSON.parse(data);
+      if (event.error) return { failure: providerFailure(Number(event.error.code) || 502, String(event.error.message || "")) };
+      if (event.usage) usage = event.usage;
+      const choice = event.choices?.[0];
+      if (!choice) continue;
+      if (choice.finish_reason === "length" || choice.finish_reason === "content_filter") return invalid;
+      if (choice.finish_reason) complete = true;
+      const delta = choice.delta || choice.message || {};
+      if (typeof delta.content === "string") text += delta.content;
+      for (const [position, item] of (delta.tool_calls || []).entries()) {
+        const index = item.index ?? position;
+        const call = calls.get(index) || { id: "", name: "", args: "" };
+        if (item.id) call.id = item.id;
+        call.name += item.function?.name || "";
+        call.args += item.function?.arguments || "";
+        // Gemini requires the original thought signature on the next turn.
+        if (item.extra_content) call.extra = { ...call.extra, ...item.extra_content };
+        calls.set(index, call);
+      }
+    } catch { return invalid; }
+  }
+  if (!complete || (!text && !calls.size)) return invalid;
+  const ordered = [...calls].sort(([a], [b]) => a - b).map(([, call]) => call);
+  for (const call of ordered) {
+    if (!call.id || !call.name) return invalid;
+    call.args ||= "{}";
+    try { JSON.parse(call.args); } catch { return invalid; }
+  }
+  return { turn: { text, calls: ordered, usage } };
 }
 
 export function readResponsesPayload(payload: Record<string, unknown>): ProviderTurn {
@@ -686,6 +752,12 @@ export async function askModelSlot(
     body.stream = true;
     if (body.store === undefined) body.store = false;
   }
+  if (presetForUrl(settings.url)?.id === "gemini" && style === "chat") {
+    body.stream ??= true;
+    if (body.stream) body.stream_options ??= { include_usage: true };
+    delete body.reasoning_effort;
+  }
+  let text: string;
   let response: Awaited<ReturnType<FetchLike>>;
   try {
     response = await fetchFn(settings.url, {
@@ -693,13 +765,14 @@ export async function askModelSlot(
       headers: {
         Authorization: `Bearer ${settings.key}`,
         "Content-Type": "application/json",
-        Accept: style === "responses" ? "text/event-stream" : "application/json",
+        Accept: body.stream ? "text/event-stream" : "application/json",
         "User-Agent": userAgent,
       },
       body: JSON.stringify(body),
       cache: "no-store",
       signal: AbortSignal.timeout(Math.max(6000, budgetMs)),
     });
+    text = await response.text();
   } catch (caught) {
     const timedOut = caught instanceof Error
       && (caught.name === "TimeoutError" || caught.name === "AbortError");
@@ -714,7 +787,6 @@ export async function askModelSlot(
       },
     };
   }
-  const text = await response.text();
   if (!response.ok) {
     let detail = text;
     try {
@@ -727,6 +799,7 @@ export async function askModelSlot(
     return { failure: providerFailure(response.status, detail.replaceAll(settings.key, "[redacted]").trim() || `Provider replied ${response.status}`) };
   }
   if (style === "responses") return parseResponsesSse(text);
+  if (/^data:/m.test(text)) return parseChatStream(text);
   let payload: Record<string, unknown> | null = null;
   try { payload = JSON.parse(text) as Record<string, unknown>; } catch { payload = null; }
   if (!payload) {
@@ -736,6 +809,10 @@ export async function askModelSlot(
         detail: "The provider returned no message.",
       },
     };
+  }
+  if (payload.error) {
+    const error = payload.error as Record<string, unknown>;
+    return { failure: providerFailure(Number(error.code) || 502, String(error.message || "")) };
   }
   const turn = readChatTurn(payload);
   if (!turn.text && !turn.calls.length) {

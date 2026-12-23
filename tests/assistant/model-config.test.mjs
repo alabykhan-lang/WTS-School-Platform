@@ -251,3 +251,61 @@ test("30-case constitution eval set: isolation expectations hold for teacher/bur
     assert.ok(!tools.some((tool) => /model_config|provider_key|api_key/.test(tool)));
   }
 });
+
+test("admin-saved Gemini uses the Google chat endpoint with Xingchi as backup for both assistants", async () => {
+  const old = mc.parseSchoolModelConfig({ provider: "xingchiapi", model: "gpt-6.1-sol", key: "old-fixture" });
+  const next = mc.mergeModelConfig(old, { staff: { primary: { provider: "gemini", model: "gemini-3.5-flash-lite", key: "new-fixture" } } });
+  for (const scope of ["staff", "proprietor"]) {
+    const slot = mc.portalChain(next, scope, "deployment-fixture");
+    assert.equal(slot.key, "new-fixture");
+    assert.equal(slot.url, mc.normaliseProviderUrl("https://generativelanguage.googleapis.com"));
+    assert.equal(slot.fallback.provider, "xingchiapi");
+    const result = await mc.askWithFailover(slot, style => style === "chat" ? { messages: [] } : { input: [] }, 30000, async url =>
+      url === slot.url ? { ok: false, status: 429, text: async () => "Quota exceeded. Check billing details." }
+        : { ok: true, status: 200, text: async () => sse([{ type: "response.output_text.delta", delta: "ready" }]) });
+    assert.equal(result.settings.provider, "xingchiapi");
+    assert.equal(result.turn.text, "ready");
+  }
+});
+
+test("Gemini streamed tools retain signatures, arguments and billing, incomplete streams fail", async () => {
+  const slot = mc.portalChain(null, "staff", "fixture");
+  const extra = { google: { thought_signature: "fixture-signature" } };
+  const events = [
+    { choices: [{ delta: { content: "Checking ", tool_calls: [{ index: 0, id: "call1", function: { name: "my_duties", arguments: '{"term":' }, extra_content: extra }] } }] },
+    { choices: [{ delta: { content: "now", tool_calls: [{ index: 0, function: { arguments: '"2nd"}' } }] }, finish_reason: "tool_calls" }] },
+    { choices: [], usage: { prompt_tokens: 20, prompt_tokens_details: { cached_tokens: 8 }, completion_tokens: 4 } },
+  ];
+  const ask = raw => mc.askModelSlot(slot, () => ({ messages: [], tools: [], reasoning_effort: "high" }), 30000, async (_, init) => {
+    assert.equal(init.headers.Accept, "text/event-stream");
+    const body = JSON.parse(init.body);
+    assert.equal(body.stream, true);
+    assert.equal(body.reasoning_effort, undefined);
+    return { ok: true, status: 200, text: async () => raw };
+  });
+  const { turn } = await ask(sse(events));
+  assert.equal(turn.text, "Checking now");
+  assert.deepEqual(turn.calls, [{ id: "call1", name: "my_duties", args: '{"term":"2nd"}', extra }]);
+  assert.equal(mc.detailedUsageTokens(turn.usage).cache_hit, 8);
+  assert.ok((await ask(`data: ${JSON.stringify(events[0])}\n\n`)).failure);
+  const err = await ask(sse([{ error: { code: 400, message: "API_KEY_INVALID fixture" } }]));
+  assert.equal(err.failure.code, "ASSISTANT_MODEL_KEY_REJECTED");
+  assert.doesNotMatch(err.failure.detail, /fixture|API_KEY/);
+});
+
+test("Gemini non-streaming accepts image parts and JSON tool calls", async () => {
+  const att = loadTs("../../app/api/staff-assistant/_attachments.ts");
+  const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+  const content = att.chatContentParts("Read this", [{ name: "test.png", kind: "image", dataUrl }]);
+  const extra_content = { google: { thought_signature: "fixture" } };
+  const slot = mc.portalChain(null, "staff", "fixture");
+  const answer = await mc.askModelSlot(slot, () => ({ stream: false, messages: [{ role: "user", content }] }), 30000, async (_, init) => {
+    const body = JSON.parse(init.body);
+    assert.equal(body.stream, false);
+    assert.equal(init.headers.Accept, "application/json");
+    assert.equal(body.messages[0].content[1].image_url.url, dataUrl);
+    const message = { tool_calls: [{ id: "c", function: { name: "my_notices", arguments: "{}" }, extra_content }] };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message }] }) };
+  });
+  assert.deepEqual(answer.turn.calls[0].extra, extra_content);
+});

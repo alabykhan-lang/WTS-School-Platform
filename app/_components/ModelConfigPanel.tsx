@@ -245,12 +245,12 @@ export function ModelConfigPanel() {
           setModelLists((current) => ({ ...current, [id]: value.models }));
           setNote(`${value.models.length} models available to this key.`);
         } else {
-          setNote(`Model list failed: ${value?.detail || value?.code || "unknown error"}`);
+          setNote("Could not load the list. Check the service address and access key.");
         }
       } else if (value?.ok) {
-        setNote(`Connected: ${value.model} answered in ${value.ms} ms (${value.style}).`);
+        setNote(`Connected: ${value.model} answered.`);
       } else {
-        setNote(`Test failed: ${value?.detail || value?.code || "unknown error"}`);
+        setNote(value?.code === "ASSISTANT_MODEL_QUOTA" ? "The service needs more credit." : "Could not connect. Check the model name, service address and access key.");
       }
     } catch {
       setNote("The test could not reach the school server.");
@@ -277,7 +277,7 @@ export function ModelConfigPanel() {
         apply(value.config || null);
         setNote("Settings saved.");
       } else {
-        setNote(`Save failed: ${value?.detail || value?.code || "unknown error"}`);
+        setNote("Could not save. Check the service settings and try again.");
       }
     } catch {
       setNote("Save could not reach the school server.");
@@ -384,7 +384,7 @@ export function ModelConfigPanel() {
         <div style={{ overflowX: "auto" }}>
           <table>
             <thead>
-              <tr><th>Assistant</th><th>Service</th><th>Model</th><th>Calls</th><th>Failures</th><th>Backup uses</th><th>Tokens</th></tr>
+              <tr><th>Assistant</th><th>Service</th><th>Model</th><th>Calls</th><th>Failures</th><th>Backup uses</th><th>Text units used</th></tr>
             </thead>
             <tbody>
               {usage.rows.map((row, index) => (

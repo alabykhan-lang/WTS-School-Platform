@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * Term token budget panel (management) + own-account budget bar.
+ * Term spending panel (management) + own-account budget bar.
  *
  * Management enters the amount actually purchased — any amount, one
  * purchase or several — previews the per-account token allocation, then
@@ -60,7 +60,6 @@ type Summary = {
 };
 
 const ngn = (value: number) => `₦${Number(value || 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
-const tokens = (value: number) => Number(value || 0).toLocaleString("en-NG");
 
 async function post(body: Record<string, unknown>) {
   const response = await fetch("/api/staff-assistant", {
@@ -113,8 +112,8 @@ function AccountTable({ accounts, onKind }: {
       <table>
         <thead>
           <tr>
-            <th>Account</th><th>Role</th><th>Weight</th><th>Token allowance</th>
-            <th>Tokens used</th><th>Allowance</th><th>Used</th><th>Left</th><th>% used</th>
+            <th>Account</th><th>Role</th><th>Shares</th>
+            <th>Allowance</th><th>Used</th><th>Left</th><th>% used</th>
           </tr>
         </thead>
         <tbody>
@@ -132,8 +131,6 @@ function AccountTable({ accounts, onKind }: {
                 ) : row.kind}
               </td>
               <td>{row.weight}</td>
-              <td>{tokens(row.token_allowance)}</td>
-              <td>{tokens(row.tokens_used)}</td>
               <td>{ngn(row.allowance_ngn)}</td>
               <td>{ngn(row.used_ngn)}</td>
               <td>{ngn(row.remaining_ngn)}</td>
@@ -153,6 +150,11 @@ function AccountTable({ accounts, onKind }: {
     </div>
   );
 }
+
+const changeNames: Record<string, string> = {
+  purchase: "Credit purchased", config_save: "Budget settings changed", topup_from_reserve: "Credit added",
+  reallocate: "Credit transferred", account_kind: "Staff role changed", weekly_settlement: "Weekly review",
+};
 
 export function BudgetPanel() {
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -177,7 +179,7 @@ export function BudgetPanel() {
   async function load() {
     const value = await post({ action: "budget_summary" });
     if (value?.ok) apply(value);
-    else setNote(`Budget could not be loaded (${value?.code || "unknown error"}).`);
+    else setNote("Could not load the budget. Please try again.");
   }
 
   useEffect(() => { void load(); }, []);
@@ -193,7 +195,13 @@ export function BudgetPanel() {
         await load();
         return value;
       }
-      setNote(value?.message || `That did not save (${value?.code || "unknown error"}). Nothing was changed.`);
+      const reason: Record<string, string> = {
+        BUDGET_POOL_INSUFFICIENT: "The shared balance is too low. Enter a smaller amount.",
+        BUDGET_REALLOCATE_EXCEEDS_REMAINING: "This person has less credit left than you want to transfer.",
+        BUDGET_ACCOUNT_NOT_FOUND: "Choose a staff member from the list.",
+        ASSISTANT_BUDGET_STORAGE_UNAVAILABLE: "Could not save the budget. Please try again later.",
+      };
+      setNote(reason[value?.code] || value?.message || "Could not save. Check the amounts and try again.");
       return value;
     } catch {
       setNote("That could not reach the school server. Nothing was changed.");
@@ -210,7 +218,7 @@ export function BudgetPanel() {
   const byKind = (rows: AccountBudget[], kind: string) => rows.find((row) => row.kind === kind);
 
   return (
-    <section aria-label="Term token budget">
+    <section aria-label="Term spending">
       <h2>Term spending</h2>
       <p>{summary.academic_session} · {summary.term_label}</p>
       <p>Record credit only after buying it from the answering service. Entering a purchase here divides it among staff. It does not pay the provider.</p>
@@ -253,7 +261,7 @@ export function BudgetPanel() {
             const value = await post({ action: "budget_preview", amount_ngn: previewAmount });
             setBusy("");
             if (value?.ok) setPreview({ amount: previewAmount, summary: value.summary as Summary });
-            else setNote(`Preview failed (${value?.code || "unknown error"}).`);
+            else setNote("Could not show a preview. Check the amount and try again.");
           }}>
           {busy === "preview" ? "Previewing…" : "Check staff shares"}
         </button>
@@ -269,20 +277,16 @@ export function BudgetPanel() {
       {previewReady && preview && (
         <div>
           <p>
-            <strong>Preview:</strong> purse becomes {ngn(preview.summary.purse_ngn)} ·{" "}
-            token capacity about {tokens(preview.summary.token_capacity)} ·{" "}
-            reserve {ngn(preview.summary.reserve_ngn)} · pool {ngn(preview.summary.pool_remaining_ngn)}.
+            <strong>Preview:</strong> new budget {ngn(preview.summary.purse_ngn)} ·{" "}
+            set aside {ngn(preview.summary.reserve_ngn)} · left to share {ngn(preview.summary.pool_remaining_ngn)}.
             {byKind(preview.summary.accounts, "teacher") && (
-              <> Teacher: {tokens(byKind(preview.summary.accounts, "teacher")?.token_allowance || 0)} tokens
-                ({ngn(byKind(preview.summary.accounts, "teacher")?.allowance_ngn || 0)}).</>
+              <> Teacher: {ngn(byKind(preview.summary.accounts, "teacher")?.allowance_ngn || 0)}.</>
             )}
             {byKind(preview.summary.accounts, "bursar") && (
-              <> Bursar: {tokens(byKind(preview.summary.accounts, "bursar")?.token_allowance || 0)} tokens
-                ({ngn(byKind(preview.summary.accounts, "bursar")?.allowance_ngn || 0)}).</>
+              <> Bursar: {ngn(byKind(preview.summary.accounts, "bursar")?.allowance_ngn || 0)}.</>
             )}
             {byKind(preview.summary.accounts, "management") && (
-              <> Management: {tokens(byKind(preview.summary.accounts, "management")?.token_allowance || 0)} tokens
-                ({ngn(byKind(preview.summary.accounts, "management")?.allowance_ngn || 0)}).</>
+              <> Management: {ngn(byKind(preview.summary.accounts, "management")?.allowance_ngn || 0)}.</>
             )}
           </p>
           <AccountTable accounts={preview.summary.accounts} />
@@ -308,7 +312,7 @@ export function BudgetPanel() {
             {summary.accounts.map((row) => <option key={row.person_id} value={row.person_id}>{row.name}</option>)}
           </select>
         </label>
-        <label><span>Amount (₦, from pool {ngn(summary.pool_remaining_ngn)})</span>
+        <label><span>Amount (₦, available: {ngn(summary.pool_remaining_ngn)})</span>
           <input type="number" min={1} value={topup.amount} style={{ width: "100%" }}
             onChange={(event) => setTopup({ ...topup, amount: event.target.value })} />
         </label>
@@ -321,7 +325,7 @@ export function BudgetPanel() {
         onClick={() => void act("topup", {
           action: "budget_topup", person_id: topup.person_id,
           amount_ngn: Number(topup.amount || 0), reason: topup.reason,
-        }, "Top-up saved from the reserve pool.")}>
+        }, "Credit added from the shared balance.")}>
         Top up from reserve
       </button>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10, marginTop: 12 }}>
@@ -357,57 +361,57 @@ export function BudgetPanel() {
       </details>
       <details><summary>Weekly review</summary>
       <p style={{ fontSize: 13 }}>
-        Unused allowance above the floor ({config.reclaim_floor_percent}% of each allowance kept
-        available) returns to the common pool. Running it twice in one week does nothing the
-        second time, and displayed allowances only move at settlement.
+        Each person keeps up to {config.reclaim_floor_percent}% of their allowance for future use.
+        Any unused amount above that goes back into the shared balance. You can do this once a week.
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" disabled={busy === "settle-preview"}
           onClick={async () => {
-            const value = await act("settle-preview", { action: "budget_settlement_preview" }, "Settlement preview below. Nothing moved yet.");
+            const value = await act("settle-preview", { action: "budget_settlement_preview" }, "Preview below. No balances have changed.");
             if (value?.settlement) setSettlement(value.settlement as Record<string, unknown>);
           }}>
-          Preview this week&apos;s settlement
+          Preview what will be returned
         </button>
         <button type="button" disabled={busy === "settle-run"}
           onClick={async () => {
-            const value = await act("settle-run", { action: "budget_settlement_run" }, "Weekly settlement done. Reclaimed allowance is in the pool.");
+            const value = await act("settle-run", { action: "budget_settlement_run" }, "Unused credit returned to the shared balance.");
             if (value?.settlement) setSettlement(value.settlement as Record<string, unknown>);
           }}>
-          Run weekly settlement
+          Return unused credit
         </button>
       </div>
       {settlement && (
         <p>
-          Week {String(settlement.week_key)}: {settlement.already_settled ? "already settled. " : ""}
+          This week: {settlement.already_settled ? "already reviewed. " : ""}
           {ngn(Number(settlement.total_reclaim_ngn || 0))} from{" "}
           {Array.isArray(settlement.rows) ? settlement.rows.length : 0} account(s)
-          {settlement.applied ? " returned to the pool." : " would return to the pool."}
+          {settlement.applied ? " returned to the shared balance." : " would return to the shared balance."}
         </p>
       )}
 
       </details>
       <details><summary>Change how costs are calculated</summary>
+      <p>Shares decide how much each person receives. Someone with two shares gets twice as much as someone with one.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10 }}>
         <label><span>Session</span><input value={config.academic_session} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, academic_session: event.target.value })} /></label>
         <label><span>Term</span><input value={config.term_label} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, term_label: event.target.value })} /></label>
-        <label><span>FX (₦ per $1)</span><input type="number" min={1} value={config.fx_ngn_per_usd} style={{ width: "100%" }}
+        <label><span>Exchange rate (₦ per $1)</span><input type="number" min={1} value={config.fx_ngn_per_usd} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, fx_ngn_per_usd: Number(event.target.value) })} /></label>
-        <label><span>Reserve %</span><input type="number" min={0} max={90} value={config.reserve_percent} style={{ width: "100%" }}
+        <label><span>Set aside (%)</span><input type="number" min={0} max={90} value={config.reserve_percent} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, reserve_percent: Number(event.target.value) })} /></label>
-        <label><span>Teacher weight</span><input type="number" step="0.1" min={0.1} value={config.weights.teacher} style={{ width: "100%" }}
+        <label><span>Teacher shares</span><input type="number" step="0.1" min={0.1} value={config.weights.teacher} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, weights: { ...config.weights, teacher: Number(event.target.value) } })} /></label>
-        <label><span>Bursar weight</span><input type="number" step="0.1" min={0.1} value={config.weights.bursar} style={{ width: "100%" }}
+        <label><span>Bursar shares</span><input type="number" step="0.1" min={0.1} value={config.weights.bursar} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, weights: { ...config.weights, bursar: Number(event.target.value) } })} /></label>
-        <label><span>Management weight</span><input type="number" step="0.1" min={0.1} value={config.weights.management} style={{ width: "100%" }}
+        <label><span>Management shares</span><input type="number" step="0.1" min={0.1} value={config.weights.management} style={{ width: "100%" }}
           onChange={(event) => setConfig({ ...config, weights: { ...config.weights, management: Number(event.target.value) } })} /></label>
-        <label><span>At 100%</span>
+        <label><span>When an allowance runs out</span>
           <select value={config.cap_policy} style={{ width: "100%" }}
             onChange={(event) => setConfig({ ...config, cap_policy: event.target.value })}>
-            <option value="stop">Stop with a plain message</option>
-            <option value="cheap">Continue on the cheapest configured model</option>
+            <option value="stop">Pause the assistant</option>
+            <option value="cheap">Use the lower-cost service</option>
           </select>
         </label>
         <label><span>Lower-cost service (optional)</span><input value={config.cheap_provider} style={{ width: "100%" }}
@@ -426,15 +430,15 @@ export function BudgetPanel() {
             onChange={(event) => setConfig({ ...config, reclaim_floor_percent: Number(event.target.value) })} /></label>
       </div>
 
-      <h3 style={{ marginTop: 18 }}>Model prices (per 1M tokens)</h3>
+      <h3 style={{ marginTop: 18 }}>Service prices</h3>
       <p style={{ fontSize: 13 }}>
-        Prices cover new text, reused text and replies. Even free services count towards the allowance.
+        Prices are per million tokens (small pieces of text). They cover new text, reused text and replies. Even free services count towards the allowance.
         Unlisted models use the standard rate. Enter “*” for all models from one service.
       </p>
       <div style={{ overflowX: "auto" }}>
         <table>
           <thead>
-            <tr><th>Provider</th><th>Model</th><th>New text</th><th>Reused text</th><th>Replies</th>
+            <tr><th>Service</th><th>Model</th><th>New text</th><th>Reused text</th><th>Replies</th>
               <th>Currency</th><th>Exchange rate</th><th>From</th><th>Estimate</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
@@ -453,7 +457,7 @@ export function BudgetPanel() {
                       <option value="USD">USD</option><option value="NGN">NGN</option>
                     </select>
                   </td>
-                  <td><input type="number" min={0} value={row.fx ?? ""} placeholder="budget FX" style={{ width: 90 }}
+                  <td><input type="number" min={0} value={row.fx ?? ""} placeholder="Use rate above" style={{ width: 90 }}
                     onChange={(e) => set({ fx: e.target.value === "" ? null : Number(e.target.value) })} /></td>
                   <td><input type="date" value={row.effective_date} onChange={(e) => set({ effective_date: e.target.value })} /></td>
                   <td><input type="checkbox" checked={row.estimate} onChange={(e) => set({ estimate: e.target.checked })} /></td>
@@ -488,7 +492,7 @@ export function BudgetPanel() {
           <ul style={{ fontSize: 13 }}>
             {audit.slice(0, 20).map((item, index) => (
               <li key={index}>
-                {item.at ? new Date(item.at).toLocaleString() : ""} · {item.action} · by {item.by}
+                {item.at ? new Date(item.at).toLocaleString() : ""} · {changeNames[item.action] || "Budget updated"} · by {item.by}
                 {item.detail?.amount_ngn ? ` · ${ngn(Number(item.detail.amount_ngn))}` : ""}
                 {item.detail?.reason ? ` · ${String(item.detail.reason)}` : ""}
               </li>

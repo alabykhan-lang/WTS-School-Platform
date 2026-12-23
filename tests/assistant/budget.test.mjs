@@ -216,3 +216,18 @@ test("budget state survives a model-config save and never reaches the browser vi
   const cleaned = budget.cleanBudgetState(merged.budget);
   assert.equal(budget.budgetSummary(cleaned, REF).purse_ngn, 10000);
 });
+
+test("Gemini Lite prices reach existing budgets once and preserve later edits", () => {
+  const model = "gemini-3.5-flash-lite";
+  const saved = budget.defaultBudgetState();
+  saved.pricing = saved.pricing.filter(row => row.model !== model);
+  saved.pricing[0].note = "Free relay estimate — edit to the real replacement cost";
+  const state = budget.cleanBudgetState(saved);
+  assert.doesNotMatch(state.pricing[0].note, /relay/i);
+  const row = budget.pricingFor(state, "gemini", model);
+  assert.deepEqual([row.currency, row.input_miss, row.input_hit, row.output, row.estimate], ["USD", 0.30, 0.03, 2.50, false]);
+  row.output = 4;
+  const loaded = budget.cleanBudgetState(state);
+  assert.equal(loaded.pricing.filter(r => r.model === model).length, 1);
+  assert.equal(budget.pricingFor(loaded, "gemini", model).output, 4);
+});
