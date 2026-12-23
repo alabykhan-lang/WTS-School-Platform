@@ -50,7 +50,20 @@ export const values = [
   ["04", "Growing opportunity", "Learning, creativity, leadership and memorable experiences beyond the classroom."],
 ];
 
+export const eventPhotos = [
+  { src: "/images/cultural-1.webp", alt: "Two seated performers in traditional dress holding microphones at a WTS cultural event" },
+  { src: "/images/cultural-2.webp", alt: "Performer in a gold headwrap speaking into a microphone at the school event" },
+  { src: "/images/cultural-3.webp", alt: "Three performers in patterned outfits under a canopy at the cultural event" },
+  { src: "/images/cultural-4.webp", alt: "A performer crouches in front of the audience at the outdoor school event" },
+  { src: "/images/cultural-5.webp", alt: "Group in blue traditional dress outside a building at the cultural event" },
+  { src: "/images/cultural-6.webp", alt: "Participants lined up in matching blue tunics and caps at the school event" },
+] as const;
+
 export const galleryImages = [
+  ...eventPhotos.map(photo => ({
+    ...photo, category: "events", categoryLabel: "Events",
+    title: null, text: null, className: undefined,
+  })),
   {
     src: "/images/graduation.webp",
     alt: "Way to Success Standard Schools graduating class at their valedictory celebration",

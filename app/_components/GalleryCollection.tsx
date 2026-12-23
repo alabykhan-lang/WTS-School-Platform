@@ -32,7 +32,7 @@ export function GalleryCollection() {
         <p>Choose a collection to explore the photographs currently available. New school photographs can be added to the categories already prepared below.</p>
       </div>
 
-      <div className="galleryFilters" aria-label="Filter the school gallery">
+      <div id="photos" style={{ scrollMarginTop: 110 }} className="galleryFilters" aria-label="Filter the school gallery">
         {populatedCategories.map((category) => (
           <button
             key={category.id}
@@ -50,7 +50,7 @@ export function GalleryCollection() {
         {visibleImages.map((image) => (
           <figure className={image.className} key={image.src}>
             <div className="galleryImage"><Image src={image.src} alt={image.alt} fill sizes={image.className ? "(max-width: 850px) 90vw, 62vw" : "(max-width: 850px) 90vw, 32vw"} /></div>
-            <figcaption><span>{image.categoryLabel}</span><div><h3>{image.title}</h3><p>{image.text}</p></div></figcaption>
+            <figcaption><span>{image.categoryLabel}</span>{image.title && <div><h3>{image.title}</h3><p>{image.text}</p></div>}</figcaption>
           </figure>
         ))}
       </div>
