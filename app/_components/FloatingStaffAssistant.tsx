@@ -17,6 +17,7 @@ export function FloatingStaffAssistant() {
   const [open, setOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [launcherPosition, setLauncherPosition] = useState<{ x: number; y: number } | null>(null);
+  const [leftEdge, setLeftEdge] = useState(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
@@ -44,6 +45,7 @@ export function FloatingStaffAssistant() {
       if (stored) {
         const parsed = JSON.parse(stored) as { x?: number; y?: number };
         if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+          setLeftEdge(parsed.x! <= 8);
           const size = window.matchMedia("(max-width: 640px)").matches ? 58 : 64;
           setLauncherPosition({
             x: Math.max(8, Math.min(window.innerWidth - size - 8, parsed.x!)),
@@ -101,6 +103,7 @@ export function FloatingStaffAssistant() {
       y: Math.max(8, Math.min(verticalBounds(size), current.y)),
     };
     draggedRef.current = true;
+    setLeftEdge(next.x === 8);
     setLauncherPosition(next);
     try { localStorage.setItem("wts-assistant-launcher-position", JSON.stringify(next)); } catch { /* Position remains usable for this session. */ }
   }
@@ -161,6 +164,7 @@ export function FloatingStaffAssistant() {
         ref={launcherRef}
         type="button"
         className="floating-assistant-launcher"
+        data-edge={leftEdge ? "left" : "right"}
         hidden={open}
         aria-label="Open My Assistant"
         aria-haspopup="dialog"

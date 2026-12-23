@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, LayoutDashboard, FolderOpen } from "lucide-react";
+import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, LayoutDashboard, FolderOpen, Bot, UserRound } from "lucide-react";
 import { DutyCard, DutyHistory, ModuleCard, Notices, useDuties } from "./SchoolHome";
 import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
-import { getModuleLaunchUrl } from "../../data/portal-config";
+import { getModuleLaunchUrl, getPortalModule } from "../../data/portal-config";
+import "../staff-dashboard.css";
 import { TermAnalysis } from "./TermAnalysis";
 import { StaffAvatar, StaffProfileDialog } from "./StaffProfile";
 
@@ -35,6 +36,8 @@ type WorkspacePerson = {
 };
 
 type WorkspaceSummary = {
+  administrator_dashboard?: { available?: boolean; report_card_readiness?: { available?: boolean; classes_ready?: number; classes_incomplete?: number } };
+  staff_attendance?: { available?: boolean; days_recorded?: number };
   person?: WorkspacePerson;
   institutional_authority?: { active?: boolean; classification?: string };
   academic_context?: { session?: string | null; term?: string | null };
@@ -51,11 +54,12 @@ type Workspace = {
   management_access?: boolean;
 };
 
-type Tab = "home" | "duties" | "analysis" | "history" | "notices";
+type Tab = "home" | "duties" | "modules" | "analysis" | "history" | "notices";
 
 const TABS: { id: Tab; label: string; Icon: typeof Home }[] = [
   { id: "home", label: "Home", Icon: Home },
   { id: "duties", label: "Duties", Icon: ClipboardList },
+  { id: "modules", label: "Workspace", Icon: LayoutDashboard },
   { id: "analysis", label: "Analysis", Icon: BarChart3 },
   { id: "history", label: "History", Icon: HistoryIcon },
   { id: "notices", label: "Notices", Icon: Bell },
@@ -115,7 +119,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [financeAccess, setFinanceAccess] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const view = useDuties(status, authenticated && analysisDetail === undefined);
+  const view = useDuties(status, authenticated && (analysisDetail === undefined || tab !== "analysis"));
 
   useEffect(() => {
     if (!authenticated) { setFinanceAccess(false); return; }
@@ -204,7 +208,13 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     const active = authority?.active === true;
     const portfolios = (workspace?.person?.portfolios || workspace?.summary?.person?.portfolios || [])
       .filter((item) => !item.assignment_status || item.assignment_status === "active");
+    function canLaunch(key: "attendance" | "notifications") {
+      const module = getPortalModule(key);
+      return module?.launchable && (!module.developerOnly || developer) &&
+        (appCodes.has(module.requiredCentralModuleGrant || key) || institutionalModules[key] === true);
+    }
     return {
+      attendance: canLaunch("attendance"), notifications: canLaunch("notifications"),
       results: developer || appCodes.has("results") || institutionalModules.results === true,
       centralRegistry: true,
       // Owner ruling: School Assistant is only for the Proprietor and the Vice Principal.
@@ -230,6 +240,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       results: withPortalOrigin(resultsUrl) || resultsUrl,
       centralRegistry: withPortalOrigin(centralRegistryUrl) || centralRegistryUrl,
       attendance: withPortalOrigin(getModuleLaunchUrl("attendance")),
+      notifications: withPortalOrigin(getModuleLaunchUrl("notifications")),
     };
   }, [portalOrigin]);
 
@@ -258,12 +269,23 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   }
 
   const summary = workspace.summary;
-  const person = summary?.person || workspace.person || {};
+  const person = { ...workspace.person, ...summary?.person, photo_url: summary?.person?.photo_url || workspace.person?.photo_url };
   const fullName = person.full_name || "Way to Success staff member";
   const portfolios = (person.portfolios || workspace.person?.portfolios || []).filter((item) => !item.assignment_status || item.assignment_status === "active");
   const portfolioNames = unique(portfolios.map((item) => item.name || item.office_name || item.portfolio_name || ""));
   const designation = portfolioNames[0] || person.designation || person.staff_category || access.roleNames[0] || "School staff";
   const assistantAllowed = access.assistant;
+  const assistantHref = assistantAllowed ? "/assistant" : "/workspace/assistant";
+  const sheets = view.data?.current.flatMap(item => item.sheets) || [];
+  const admin = summary?.administrator_dashboard;
+  const readiness = access.management && admin?.available ? admin.report_card_readiness : null;
+  const attendance = summary?.staff_attendance;
+  const metrics = [];
+  if (access.results && sheets.length) metrics.push({ label: "Score sheets open", value: `${sheets.filter(s => s.open).length} / ${sheets.length}` });
+  if (readiness?.available && typeof readiness.classes_ready === "number" && typeof readiness.classes_incomplete === "number") {
+    metrics.push({ label: "Classes ready for reports", value: readiness.classes_ready }, { label: "Classes incomplete", value: readiness.classes_incomplete });
+  }
+  if (attendance?.available && typeof attendance.days_recorded === "number") metrics.push({ label: "Attendance days recorded", value: attendance.days_recorded });
 
   function launchModule(label: string) {
     setTimeout(() => { setLaunching(`Opening ${label}\u2026`); }, 50);
@@ -271,7 +293,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
   return (
     <>
-      <main id="main-content" className="staffPortalPage schoolSurface" data-staff-portal-ready="true">
+      <main id="main-content" className="staffPortalPage schoolSurface sp-dashboard" data-staff-portal-ready="true">
         <div className="sp-shell">
           <header className="sp-header">
             <div className="sp-header-top">
@@ -306,11 +328,11 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
               <div className="sp-greet-text">
                 <p>{greeting},</p>
                 <h1>{fullName}</h1>
+                <small>{designation}{person.staff_number && ` · ${person.staff_number}`}</small>
               </div>
             </div>
             <div className="sp-badges">
-              <span className="sp-chip sp-chip-role">{designation}</span>
-              {status && <span className="sp-chip">{status.academic_session} · {termLabel(status.term)}</span>}
+              {status && <span className="sp-chip sp-chip-role">{status.academic_session} · {termLabel(status.term)}</span>}
               {status?.today
                 ? <span className="sp-chip sp-chip-count">Resumption is today — 2nd Term</span>
                 : status && !status.switched && status.days > 0
@@ -329,31 +351,33 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
             ))}
           </nav>
 
-          <div className="sp-panel" id={`sp-panel-${tab}`} role="tabpanel">
-            {tab === "home" && (
+          <div className={`sp-panel ${tab === "analysis" || tab === "history" ? "" : "sp-night"}`} id={`sp-panel-${tab}`} role="tabpanel">
+            {(tab === "home" || tab === "duties") && <DutyCard view={view} calendar={!!status} portfolios={portfolioNames}
+              management={access.management} analysis={() => setTab("analysis")} registry={access.centralRegistry ? launchUrls.centralRegistry : undefined}
+              results={access.results ? launchUrls.results : undefined} />}
+            {tab === "home" && <section className="sp-overview">
+              <h2>Work Overview</h2>
+              {metrics.length ? <div className="sp-metrics">{metrics.map(metric => <div key={metric.label}><strong>{metric.value}</strong>{metric.label}</div>)}</div>
+                : <p className="sp-muted">{status && !view.data && !view.failed ? "Loading your overview…" : "No work figures available for this term."}</p>}
+            </section>}
+            {(tab === "home" || tab === "modules") && (
               <section className="sp-home" aria-labelledby="home-heading">
                 <div className="sp-section-head">
-                  <p className="sp-eyebrow">WELCOME</p>
-                  <h2 id="home-heading">Choose where to go</h2>
+                  <h2 id="home-heading">Modules</h2>
                 </div>
                 <div className="sp-modules">
-                  {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Enter C.A. and exam scores, view broadsheets and class analytics, and prepare report cards." launch={launchModule} />}
-                  {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Pupil and student records. Admit new pupils and students, update guardian phone numbers, and manage allocations." launch={launchModule} />}
-                  <ModuleCard
-                    href={assistantAllowed ? "/assistant" : "/workspace/assistant"}
-                    icon="assistant"
-                    title="Assistant"
-                    description={assistantAllowed
-                      ? "Ask about school results and records across your management scope."
-                      : "Ask about your own classes, subjects, duties and school work."}
-                  />
-                  <ModuleCard href="/teaching-compass" icon="compass" title="Teaching Compass" description="Second-term schemes, weekly breakdowns and notes — view or download PDF." />
-                  <ModuleCard href="/exams" icon="exams" title="Examination Collation Centre" description="Submit CA1, CA2 and Exam questions, track deadlines, and collate examination papers." />
-                  {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Record payments and money out, see today's records, class positions and the Cash Book." />}
+                  {access.results && <ModuleCard href={launchUrls.results} icon="results" title="Results Portal" description="Scores and reports" launch={launchModule} />}
+                  {access.centralRegistry && <ModuleCard href={launchUrls.centralRegistry} icon="registry" title="Central Registry" description="Records and allocations" launch={launchModule} />}
+                  <ModuleCard href="/teaching-compass" icon="compass" title="Teaching Compass" description="Schemes and notes" />
+                  <ModuleCard href="/exams" icon="exams" title="Exam Collation" description="Questions and deadlines" />
+                  {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Payments and cash book" />}
+                  {access.attendance && <ModuleCard href={launchUrls.attendance} icon="attendance" title="Attendance" description="Attendance records" launch={launchModule} />}
+                  {access.notifications && <ModuleCard href={launchUrls.notifications} icon="notifications" title="Notifications" description="School messages" launch={launchModule} />}
+                  <ModuleCard href={assistantHref} icon="assistant" title="Assistant" description={assistantAllowed ? "School-wide insights" : "Help with your work"} />
                 </div>
               </section>
             )}
-            {tab === "duties" && <DutyCard view={view} calendar={!!status} />}
+            {tab === "home" && <Notices home />}
             {tab === "analysis" && <TermAnalysis status={status} mode={analysisDetail === undefined ? "current" : "both"} detail={analysisDetail} initialTeacher={analysisTeacher} />}
             {tab === "history" && (
               <div className="sp-stack">
@@ -385,7 +409,11 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
         {launching ? <div className="staffPortalLaunchOverlay" role="status" aria-live="assertive"><div><i aria-hidden="true" /><strong>{launching}</strong><span>Connecting your Staff Portal session…</span></div></div> : null}
       </main>
 
-      <nav className="sp-dock" aria-label="School modules">
+      <nav className="sp-dock sp-work-dock" aria-label="School modules">
+        {TABS.slice(0, 3).map(({ id, Icon, label }) => <button key={id} className="sp-dock-item sp-phone" type="button" aria-current={tab === id ? "page" : undefined}
+          onClick={() => tab === id ? window.scrollTo(0, 0) : setTab(id)}><Icon aria-hidden /><span>{label}</span></button>)}
+        <a className="sp-dock-item sp-phone" href={assistantHref}><Bot aria-hidden /><span>Assistant</span></a>
+        <button className="sp-dock-item sp-phone" type="button" onClick={() => setProfileOpen(true)}><UserRound aria-hidden /><span>Profile</span></button>
         <a className="sp-dock-item" href="/workspace" aria-current="page"><LayoutDashboard size={19} aria-hidden /><span>Dashboard</span></a>
         {access.centralRegistry && <a className="sp-dock-item" href={launchUrls.centralRegistry} onClick={() => launchModule("Central Registry")}><FolderOpen size={19} aria-hidden /><span>Registry</span></a>}
         {access.results && <a className="sp-dock-item" href={launchUrls.results} onClick={() => launchModule("Results Portal")}><BarChart3 size={19} aria-hidden /><span>Results</span></a>}

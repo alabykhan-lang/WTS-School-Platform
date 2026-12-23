@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BarChart3, FolderOpen, Bot, ArrowUpRight, RefreshCw, FileText, Wallet, BookOpenText } from "lucide-react";
+import { BarChart3, FolderOpen, Bot, ArrowUpRight, RefreshCw, FileText, Wallet, Compass, CalendarCheck, Bell, ChevronDown, GraduationCap, BriefcaseBusiness } from "lucide-react";
 import type { SchoolStatus } from "./ResumptionStatus";
 import { classDisplayLabel } from "../../data/class-display";
 import { getIndexablePublicNewsItems } from "../../data/news";
@@ -34,32 +34,50 @@ export function useDuties(status: SchoolStatus | null, ready: boolean) {
   return { data: data && data.session === session && data.term === term ? data : null, failed, reload: () => retry((n) => n + 1) };
 }
 
-export function DutyCard({ view, calendar }: { view: ReturnType<typeof useDuties>; calendar: boolean }) {
+export function DutyCard({ view, calendar, portfolios, results, registry, management, analysis }: {
+  view: ReturnType<typeof useDuties>; calendar: boolean; portfolios: string[];
+  results?: string; registry?: string; management: boolean; analysis: () => void;
+}) {
+  const current = view.data?.current || [];
+  const classes = current.filter(item => item.label.startsWith("Class teacher"));
+  const subjects = current.filter(item => !item.label.startsWith("Class teacher"));
   return (
-    <section className="sp-card" aria-labelledby="duties-heading">
-      <div className="sp-card-head">
-        <div>
-          <p className="sp-eyebrow">THIS TERM</p>
-          <h2 id="duties-heading">My Allocation &amp; Duties</h2>
-        </div>
+    <section className="sp-assignments" aria-labelledby="duties-heading">
+      <h2 id="duties-heading">My Duties &amp; Responsibilities</h2>
+      <div className="sp-groups">
+        {[{ title: "Class teacher", rows: classes }, { title: "Subject teaching", rows: subjects }].map(({ title, rows }) => rows.length > 0 && (
+          <details className="sp-group" key={title}>
+            <summary><GraduationCap aria-hidden /><span>{title}<small>{uniqueClasses(rows)}</small></span><b>{rows.length}</b><ChevronDown aria-hidden /></summary>
+            {rows.map(({ label, classKey, sheets }, i) => {
+              const href = sheets.length ? results : registry;
+              const content = <span>{label} · {classDisplayLabel(classKey)}</span>;
+              return <div key={i} className="sp-assignment">
+                {href ? <a href={href}>{content}<ArrowUpRight size={16} aria-hidden /></a> : content}
+                {sheets.map((sheet, index) => <div className="sp-sheet" key={index}><span>{sheet.name}</span><strong className={sheet.open ? "is-open-text" : ""}>{sheet.open ? "Open" : "Closed"}</strong></div>)}
+              </div>;
+            })}
+          </details>
+        ))}
+        {portfolios.length > 0 && <details className="sp-group">
+          <summary><BriefcaseBusiness aria-hidden /><span>School portfolios<small>{portfolios[0]}</small></span><b>{portfolios.length}</b><ChevronDown aria-hidden /></summary>
+          {portfolios.map(name => <div className="sp-assignment" key={name}>{name}</div>)}
+        </details>}
+        {management && <details className="sp-group">
+          <summary><BarChart3 aria-hidden /><span>Management<small>My authorised scope</small></span><ChevronDown aria-hidden /></summary>
+          <div className="sp-assignment"><button type="button" onClick={analysis}>Term analysis <ArrowUpRight size={16} aria-hidden /></button>
+            {registry && <a href={registry}>Central Registry <ArrowUpRight size={16} aria-hidden /></a>}</div>
+        </details>}
       </div>
       {!calendar ? <p className="sp-muted" role="status">Waiting for the school calendar…</p>
         : view.failed ? <p className="sp-muted" role="status">Duties and score entry status are unavailable. <button className="sp-btn sp-btn-ghost" onClick={view.reload}><RefreshCw size={16} aria-hidden /> Try again</button></p>
         : !view.data ? <p className="sp-muted" role="status">Loading your duties…</p>
-        : view.data.current.length === 0 ? <div className="sp-empty"><strong>No duties assigned yet</strong><p>No class or subject duties have been assigned to you this term.</p></div>
-        : <div className="sp-duty-list">
-            {view.data.current.map(({ label, classKey, sheets }, i) => {
-              const open = sheets.filter((x) => x.open).length;
-              const text = !sheets.length ? "Class duty" : open === 0 ? "Closed" : open === sheets.length ? "Open" : `${open} of ${sheets.length} open`;
-              const state = !sheets.length ? "" : open === sheets.length ? "is-open" : open > 0 ? "is-partial" : "is-closed";
-              const row = <><span className="sp-duty-title"><b>{label}</b><span>{classDisplayLabel(classKey)}</span></span><span className={`sp-pill ${state}`}>{text}</span></>;
-              return sheets.length > 1
-                ? <details className="sp-duty" key={i}><summary>{row}</summary>{sheets.map((sheet, n) => <div className="sp-sheet" key={n}><span>{sheet.name}</span><strong className={sheet.open ? "is-open-text" : ""}>{sheet.open ? "Open" : "Closed"}</strong></div>)}</details>
-                : <div className="sp-duty" key={i}>{row}</div>;
-            })}
-          </div>}
+        : !current.length && !portfolios.length && !management ? <p className="sp-muted">No duties listed for you this term.</p> : null}
     </section>
   );
+}
+
+function uniqueClasses(rows: Duty[]) {
+  return [...new Set(rows.map(row => classDisplayLabel(row.classKey)))].join(", ");
 }
 
 export function DutyHistory({ view }: { view: ReturnType<typeof useDuties> }) {
@@ -77,11 +95,12 @@ export function DutyHistory({ view }: { view: ReturnType<typeof useDuties> }) {
   );
 }
 
-export function Notices() {
+export function Notices({ home = false }: { home?: boolean }) {
   const items = getIndexablePublicNewsItems().filter((x) => ["announcements", "examination-notices", "resumption-holiday-notices"].includes(x.category));
+  if (home && !items.length) return null;
   return (
     <section className="sp-card" aria-labelledby="notices-heading">
-      <div className="sp-card-head"><div><p className="sp-eyebrow">FROM THE SCHOOL</p><h2 id="notices-heading">Notices from management</h2></div></div>
+      <h2 id="notices-heading">School Updates</h2>
       {items.length ? items.map((x) => (
         <article className="sp-notice" key={x.id}><h3>{x.title}</h3><p>{x.summary}</p></article>
       )) : <div className="sp-empty"><strong>No notices right now</strong><p>Messages from the school will appear here.</p></div>}
@@ -89,13 +108,13 @@ export function Notices() {
   );
 }
 
-const moduleIcon = { results: BarChart3, registry: FolderOpen, assistant: Bot, exams: FileText, finance: Wallet, compass: BookOpenText } as const;
+const moduleIcon = { results: BarChart3, registry: FolderOpen, assistant: Bot, exams: FileText, finance: Wallet, compass: Compass, attendance: CalendarCheck, notifications: Bell } as const;
 
 export function ModuleCard({ href, title, description, icon, launch }: { href?: string; title: string; description: string; icon: keyof typeof moduleIcon; launch?: (label: string) => void }) {
   if (!href) return null;
   const Icon = moduleIcon[icon];
   return (
-    <a className="sp-module" href={href} onClick={() => launch?.(title)}>
+    <a className="sp-module" data-module={icon} href={href} onClick={() => launch?.(title)}>
       <span className="sp-module-icon"><Icon size={22} strokeWidth={1.75} aria-hidden /></span>
       <span className="sp-module-copy"><strong>{title}</strong><span>{description}</span></span>
       <span className="sp-module-go" aria-hidden><ArrowUpRight size={18} /></span>

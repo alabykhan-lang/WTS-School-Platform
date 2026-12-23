@@ -1,0 +1,105 @@
+.staffPortalPage.schoolSurface.sp-dashboard {
+  --night: #091526;
+  --panel: #12243b;
+  --edge: #284258;
+  --soft: #b1c7d8;
+  background: radial-gradient(ellipse at top right, #113443, transparent 45%), var(--night) !important;
+  display: flow-root;
+  padding-bottom: calc(112px + var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+}
+.sp-dashboard .sp-header {
+  border: 1px solid var(--edge);
+  background: repeating-radial-gradient(circle at 105% 125%, transparent 0 32px, #7dd4b019 33px, transparent 34px), linear-gradient(115deg, var(--navy) 10%, #103348 55%, #0e605d);
+}
+.sp-dashboard .sp-greet { margin-top: 14px; padding-top: 14px; }
+.sp-dashboard .sp-greet-text { overflow-wrap: anywhere; color: var(--mint); }
+.sp-dashboard .sp-greet-text small { display: block; margin-top: 4px; font-size: 13px; }
+.sp-dashboard .sp-badges { margin-top: 12px; }
+.sp-dashboard .sp-chip { padding: 4px 9px; font-size: 11px; }
+.sp-dashboard :is(.sp-tabs,.sp-night,.sp-foot) {
+  --surface: var(--panel); --navy: var(--mint); --deep: var(--teal);
+  --line: var(--edge); --muted: var(--soft); color: var(--mint);
+}
+.sp-dashboard .sp-tab { padding-inline: 10px; }
+.sp-dashboard .sp-tab:is(:hover,.is-active) { background: #204556; color: var(--teal); }
+.sp-dashboard .sp-foot { color: var(--soft); }
+.sp-dashboard .sp-night { display: grid; gap: 22px; overflow-wrap: anywhere; }
+.sp-dashboard .sp-night h2 { font-weight: 700; font-family: inherit; font-size: clamp(17px, 2vw, 21px); line-height: 1.3; letter-spacing: -.025em; color: var(--mint); }
+.sp-dashboard .sp-home { gap: 12px; }
+.sp-night .sp-muted { margin-top: 8px; font-size: 13px; }
+.sp-night .sp-empty { background: var(--night); padding: 12px; }
+.sp-groups, .sp-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
+.sp-group, .sp-metrics, .sp-night .sp-module {
+  background: linear-gradient(125deg, #182f48, var(--panel) 78%);
+  border: 1px solid var(--edge); border-radius: var(--r-md);
+}
+.sp-group summary { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 12px 14px; font-size: 14px; font-weight: 650; list-style: none; }
+.sp-group summary::-webkit-details-marker { display: none; }
+.sp-group summary span { flex: 1; }
+.sp-group summary small { display: block; color: var(--soft); font-size: 12px; font-weight: 450; }
+.sp-group summary svg { flex: none; color: var(--teal); width: 21px; }
+.sp-group summary svg:last-child { width: 17px; transition: transform var(--dur) ease-out; }
+.sp-group summary b { border-radius: 10px; background: #7dd4b01a; color: var(--teal); padding: 3px 9px; }
+.sp-group[open] { border-color: var(--deep); }
+.sp-group[open] summary svg:last-child { transform: rotate(180deg); }
+.sp-assignment { border-top: 1px solid var(--line); padding: 8px 14px; font-size: 14px; }
+.sp-assignment :is(a,button) { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--teal); font: inherit; font-weight: 600; text-align: left; cursor: pointer; border: 0; padding: 0; background: none; }
+.sp-assignment .sp-sheet { padding: 7px 0; }
+.sp-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); padding: 14px; background: linear-gradient(105deg, #103e46, var(--panel)); align-items: stretch; }
+.sp-metrics > div { color: var(--soft); font-size: 12px; border-left: 2px solid var(--deep); padding-left: 10px; }
+.sp-metrics strong { display: block; color: var(--teal); font-size: 22px; line-height: 1.25; }
+.sp-dashboard .sp-modules { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sp-night .sp-module { padding: 16px; gap: 10px; }
+.sp-night .sp-module-icon { color: var(--teal); background: #7dd4b018; }
+.sp-night .sp-module-go { background: transparent; color: var(--soft); width: auto; }
+.sp-night .sp-module:is(:hover,:focus-visible,:active) { border-color: var(--teal); box-shadow: 0 6px 24px #03142166; }
+.sp-work-dock.sp-dock { background: #102137; }
+.sp-work-dock .sp-phone { display: none; }
+.sp-work-dock .sp-dock-item { font: 600 13px/1.2 system-ui, sans-serif; }
+@media (min-width: 900px) {
+  .sp-dashboard .sp-header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; }
+  .sp-dashboard .sp-header-top { grid-column: 1/-1; }
+  .sp-dashboard .sp-greet, .sp-dashboard .sp-badges { margin: 0; padding: 0; border: 0; }
+  .sp-dashboard .sp-chip { font-size: 13px; }
+}
+/* Reserve the snapped edge, including after restoring a drag on a different screen. */
+body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="right"] { right: 8px !important; left: auto !important; }
+body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="left"] { right: auto !important; left: 8px !important; }
+@media (max-width: 1199px) {
+  body:has(.floating-assistant-launcher[data-edge="right"]) .sp-dashboard .sp-shell { padding-right: 80px; }
+  body:has(.floating-assistant-launcher[data-edge="left"]) .sp-dashboard .sp-shell { padding-left: 80px; }
+}
+@media (max-width: 940px) {
+  .sp-dashboard .sp-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+@media (max-width: 767px) {
+  .sp-work-dock .sp-dock-item:not(.sp-phone) { display: none; }
+  .sp-work-dock .sp-phone { display: flex; flex-direction: column; gap: 4px; margin: 5px 1px; padding: 0; border: 0; background: transparent; font-size: clamp(10px, 2.85vw, 12px); border-radius: 12px; cursor: pointer; }
+  .sp-work-dock .sp-phone[aria-current] { background: #7dd4b01a; color: #7dd4b0; }
+  .sp-night .sp-module { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 12px; align-content: start; }
+  .sp-night .sp-module-icon { width: 36px; height: 36px; border-radius: 11px; }
+  .sp-night .sp-module-copy { grid-column: 1 / -1; }
+  .sp-night .sp-module-go { grid-area: 1 / 2; }
+  .sp-night .sp-module-copy strong { font-size: 14px; line-height: 1.3; }
+  .sp-night .sp-module-copy span { font-size: 12px; line-height: 1.35; }
+  .sp-dashboard .sp-header { padding: 14px; }
+  .sp-dashboard .sp-greet { gap: 10px; }
+  .sp-dashboard .sp-greet h1 { font-size: 20px; }
+  body:has(.sp-dashboard) .floating-assistant-launcher { width: 44px; height: 44px; padding: 0; }
+  body:has(.sp-dashboard) .floating-assistant-launcher .assistant-avatar { transform: scale(.78); }
+  body:has(.floating-assistant-launcher[data-edge="right"]) .sp-dashboard .sp-shell { padding-right: 60px; }
+  body:has(.floating-assistant-launcher[data-edge="left"]) .sp-dashboard .sp-shell { padding-left: 60px; }
+}
+@media (max-width: 359px) {
+  .sp-dashboard .sp-modules { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp-night .sp-module:is(:hover,:active,:focus-visible) .sp-module-icon svg { animation: sp-lift .35s ease-out; }
+  .sp-night [data-module="compass"]:is(:hover,:active,:focus-visible) path { transform-origin: center; animation: sp-needle .55s ease-out; }
+  .sp-night [data-module="results"]:is(:hover,:active,:focus-visible) path:not(:first-child) { transform-origin: bottom; animation: sp-grow .4s ease-out; }
+  .sp-night [data-module="registry"]:is(:hover,:active,:focus-visible) path:last-child { transform-origin: bottom; animation: sp-grow .35s ease-out; }
+  .sp-assignment, .sp-metrics { animation: sp-pop .2s ease-out; }
+}
+@keyframes sp-lift { 50% { transform: translateY(-3px); } }
+@keyframes sp-needle { 55% { transform: rotate(65deg); } }
+@keyframes sp-grow { 45% { transform: scaleY(.5); } }
