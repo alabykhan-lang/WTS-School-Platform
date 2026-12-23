@@ -34,9 +34,9 @@ export function useDuties(status: SchoolStatus | null, ready: boolean) {
   return { data: data && data.session === session && data.term === term ? data : null, failed, reload: () => retry((n) => n + 1) };
 }
 
-export function DutyCard({ view, calendar, portfolios, results, registry, management, analysis }: {
+export function DutyCard({ view, calendar, portfolios, results, registry }: {
   view: ReturnType<typeof useDuties>; calendar: boolean; portfolios: string[];
-  results?: string; registry?: string; management: boolean; analysis: () => void;
+  results?: string; registry?: string;
 }) {
   const current = view.data?.current || [];
   const classes = current.filter(item => item.label.startsWith("Class teacher"));
@@ -62,16 +62,11 @@ export function DutyCard({ view, calendar, portfolios, results, registry, manage
           <summary><BriefcaseBusiness aria-hidden /><span>School portfolios<small>{portfolios[0]}</small></span><b>{portfolios.length}</b><ChevronDown aria-hidden /></summary>
           {portfolios.map(name => <div className="sp-assignment" key={name}>{name}</div>)}
         </details>}
-        {management && <details className="sp-group">
-          <summary><BarChart3 aria-hidden /><span>Management<small>My authorised scope</small></span><ChevronDown aria-hidden /></summary>
-          <div className="sp-assignment"><button type="button" onClick={analysis}>Term analysis <ArrowUpRight size={16} aria-hidden /></button>
-            {registry && <a href={registry}>Central Registry <ArrowUpRight size={16} aria-hidden /></a>}</div>
-        </details>}
       </div>
       {!calendar ? <p className="sp-muted" role="status">Waiting for the school calendar…</p>
         : view.failed ? <p className="sp-muted" role="status">Duties and score entry status are unavailable. <button className="sp-btn sp-btn-ghost" onClick={view.reload}><RefreshCw size={16} aria-hidden /> Try again</button></p>
         : !view.data ? <p className="sp-muted" role="status">Loading your duties…</p>
-        : !current.length && !portfolios.length && !management ? <p className="sp-muted">No duties listed for you this term.</p> : null}
+        : !current.length && !portfolios.length ? <p className="sp-muted">No duties listed for you this term.</p> : null}
     </section>
   );
 }

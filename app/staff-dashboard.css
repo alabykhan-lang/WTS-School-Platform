@@ -3,7 +3,7 @@
   --panel: #12243b;
   --edge: #284258;
   --soft: #b1c7d8;
-  background: radial-gradient(ellipse at top right, #113443, transparent 45%), var(--night) !important;
+  background: radial-gradient(ellipse at top right, var(--glow, #113443), transparent 45%), var(--night) !important;
   display: flow-root;
   padding-bottom: calc(112px + var(--wts-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
 }
@@ -28,9 +28,9 @@
 .sp-dashboard .sp-home { gap: 12px; }
 .sp-night .sp-muted { margin-top: 8px; font-size: 13px; }
 .sp-night .sp-empty { background: var(--night); padding: 12px; }
-.sp-groups, .sp-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
-.sp-group, .sp-metrics, .sp-night .sp-module {
-  background: linear-gradient(125deg, #182f48, var(--panel) 78%);
+.sp-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
+.sp-group, .sp-night .sp-module {
+  background: linear-gradient(125deg, var(--card-start, #182f48), var(--panel) 78%);
   border: 1px solid var(--edge); border-radius: var(--r-md);
 }
 .sp-group summary { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 12px 14px; font-size: 14px; font-weight: 650; list-style: none; }
@@ -44,10 +44,7 @@
 .sp-group[open] summary svg:last-child { transform: rotate(180deg); }
 .sp-assignment { border-top: 1px solid var(--line); padding: 8px 14px; font-size: 14px; }
 .sp-assignment :is(a,button) { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--teal); font: inherit; font-weight: 600; text-align: left; cursor: pointer; border: 0; padding: 0; background: none; }
-.sp-assignment .sp-sheet { padding: 7px 0; }
-.sp-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); padding: 14px; background: linear-gradient(105deg, #103e46, var(--panel)); align-items: stretch; }
-.sp-metrics > div { color: var(--soft); font-size: 12px; border-left: 2px solid var(--deep); padding-left: 10px; }
-.sp-metrics strong { display: block; color: var(--teal); font-size: 22px; line-height: 1.25; }
+.sp-assignment .sp-sheet { padding: 7px 0; flex-direction: row; color: var(--navy); border-radius: 0; box-shadow: none; }
 .sp-dashboard .sp-modules { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .sp-night .sp-module { padding: 16px; gap: 10px; }
 .sp-night .sp-module-icon { color: var(--teal); background: #7dd4b018; }
@@ -98,8 +95,35 @@ body:has(.sp-dashboard) .floating-assistant-launcher:not(:active)[data-edge="lef
   .sp-night [data-module="compass"]:is(:hover,:active,:focus-visible) path { transform-origin: center; animation: sp-needle .55s ease-out; }
   .sp-night [data-module="results"]:is(:hover,:active,:focus-visible) path:not(:first-child) { transform-origin: bottom; animation: sp-grow .4s ease-out; }
   .sp-night [data-module="registry"]:is(:hover,:active,:focus-visible) path:last-child { transform-origin: bottom; animation: sp-grow .35s ease-out; }
-  .sp-assignment, .sp-metrics { animation: sp-pop .2s ease-out; }
+  .sp-assignment { animation: sp-pop .2s ease-out; }
 }
 @keyframes sp-lift { 50% { transform: translateY(-3px); } }
 @keyframes sp-needle { 55% { transform: rotate(65deg); } }
 @keyframes sp-grow { 45% { transform: scaleY(.5); } }
+.sp-dashboard .sp-theme { margin-left: auto; flex: 0 0 44px; height: 44px; }
+.sp-dashboard .sp-theme:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .sp-dashboard :is(.sp-header-top, .sp-brand) { gap: 6px; }
+}
+
+.staffPortalPage.sp-dashboard[data-theme="light"] {
+  --night: var(--mint);
+  --glow: #d5eee6;
+  --panel: white;
+  --card-start: white;
+  --edge: #c4ded7;
+  --soft: #455c70;
+}
+.sp-dashboard[data-theme="light"] :is(.sp-tabs, .sp-night, .sp-foot) {
+  --navy: #1a2a4a;
+  --teal: #0f766e;
+  color: var(--navy);
+}
+.sp-dashboard[data-theme="light"] .sp-night h2 { color: var(--navy); }
+.sp-dashboard[data-theme="light"] .sp-tab:is(:hover,.is-active) { background: var(--mint); }
+.sp-dashboard[data-theme="light"] .sp-module:is(:hover,:focus-visible,:active) { box-shadow: 0 6px 24px #1a2a4a18; }
+.sp-dashboard[data-theme="light"] ~ .sp-work-dock {
+  background: white; border-top: 1px solid #c4ded7;
+}
+.sp-dashboard[data-theme="light"] ~ .sp-work-dock .sp-dock-item { color: #455c70; }
+.sp-dashboard[data-theme="light"] ~ .sp-work-dock .sp-dock-item[aria-current] { color: #0f766e; background: #edf8f4; }

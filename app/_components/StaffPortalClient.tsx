@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, LayoutDashboard, FolderOpen, Bot, UserRound } from "lucide-react";
+import { Home, ClipboardList, BarChart3, History as HistoryIcon, Bell, Menu, LogOut, LayoutDashboard, FolderOpen, Bot, UserRound, Sun, Moon } from "lucide-react";
 import { DutyCard, DutyHistory, ModuleCard, Notices, useDuties } from "./SchoolHome";
 import { ResumptionStatus, useResumptionStatus } from "./ResumptionStatus";
 import { getModuleLaunchUrl, getPortalModule } from "../../data/portal-config";
@@ -36,8 +36,6 @@ type WorkspacePerson = {
 };
 
 type WorkspaceSummary = {
-  administrator_dashboard?: { available?: boolean; report_card_readiness?: { available?: boolean; classes_ready?: number; classes_incomplete?: number } };
-  staff_attendance?: { available?: boolean; days_recorded?: number };
   person?: WorkspacePerson;
   institutional_authority?: { active?: boolean; classification?: string };
   academic_context?: { session?: string | null; term?: string | null };
@@ -51,7 +49,6 @@ type Workspace = {
   summary?: WorkspaceSummary | null;
   institutional_authority?: { active?: boolean; classification?: string };
   institutional_modules?: Record<string, boolean>;
-  management_access?: boolean;
 };
 
 type Tab = "home" | "duties" | "modules" | "analysis" | "history" | "notices";
@@ -113,6 +110,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [sessionRequired, setSessionRequired] = useState(false);
   const currentRequest = useRef<AbortController | null>(null);
   const [launching, setLaunching] = useState("");
+  const [light, setLight] = useState(false);
   const [greeting, setGreeting] = useState("Welcome back");
   const [portalOrigin, setPortalOrigin] = useState("");
   const [tab, setTab] = useState<Tab>(analysisDetail !== undefined ? "analysis" : "home");
@@ -120,6 +118,16 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const [profileOpen, setProfileOpen] = useState(false);
 
   const view = useDuties(status, authenticated && (analysisDetail === undefined || tab !== "analysis"));
+
+  // Workspace loading gates the dashboard, so restore before its first render.
+  useEffect(() => {
+    try { setLight(localStorage.getItem("wts.staff.theme") === "light"); } catch { /* Storage disabled. */ }
+  }, []);
+
+  function toggleTheme() {
+    setLight(!light);
+    try { localStorage.setItem("wts.staff.theme", light ? "dark" : "light"); } catch { /* Keep the in-memory choice. */ }
+  }
 
   useEffect(() => {
     if (!authenticated) { setFinanceAccess(false); return; }
@@ -191,7 +199,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       return Number.isNaN(expiry) || expiry > Date.now();
     });
     const appCodes = new Set(activeGrants.map((grant) => grant.app_code).filter(Boolean) as string[]);
-    const permissions = new Set(activeGrants.flatMap((grant) => grant.permissions || []));
     const authority = workspace?.institutional_authority || workspace?.summary?.institutional_authority;
     const institutionalModules = workspace?.institutional_modules || {};
     const roleCodes = new Set((workspace?.roles || []).map((role) => role.role_code).filter(Boolean) as string[]);
@@ -200,10 +207,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
     const developer = protectedAuthority
       || hasAny(roleCodes, "developer", "system_owner", "proprietor")
       || [...roleNames, ...roleCodes].some((value) => /developer|system[ _-]?owner|proprietor/i.test(value));
-    const management = developer
-      || workspace?.management_access === true
-      || institutionalModules.system_administration === true
-      || hasAny(permissions, "access.manage", "central_registry.administer", "staff_management.administer", "system_administration.administer");
     const classification = String(authority?.classification || "").toLowerCase();
     const active = authority?.active === true;
     const portfolios = (workspace?.person?.portfolios || workspace?.summary?.person?.portfolios || [])
@@ -220,7 +223,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
       // Owner ruling: School Assistant is only for the Proprietor and the Vice Principal.
       assistant: (active && classification === "proprietor")
         || portfolios.some((item) => /^vice principal$/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim())),
-      management,
       roleNames: unique(roleNames),
     };
   }, [workspace]);
@@ -276,24 +278,13 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const designation = portfolioNames[0] || person.designation || person.staff_category || access.roleNames[0] || "School staff";
   const assistantAllowed = access.assistant;
   const assistantHref = assistantAllowed ? "/assistant" : "/workspace/assistant";
-  const sheets = view.data?.current.flatMap(item => item.sheets) || [];
-  const admin = summary?.administrator_dashboard;
-  const readiness = access.management && admin?.available ? admin.report_card_readiness : null;
-  const attendance = summary?.staff_attendance;
-  const metrics = [];
-  if (access.results && sheets.length) metrics.push({ label: "Score sheets open", value: `${sheets.filter(s => s.open).length} / ${sheets.length}` });
-  if (readiness?.available && typeof readiness.classes_ready === "number" && typeof readiness.classes_incomplete === "number") {
-    metrics.push({ label: "Classes ready for reports", value: readiness.classes_ready }, { label: "Classes incomplete", value: readiness.classes_incomplete });
-  }
-  if (attendance?.available && typeof attendance.days_recorded === "number") metrics.push({ label: "Attendance days recorded", value: attendance.days_recorded });
-
   function launchModule(label: string) {
     setTimeout(() => { setLaunching(`Opening ${label}\u2026`); }, 50);
   }
 
   return (
     <>
-      <main id="main-content" className="staffPortalPage schoolSurface sp-dashboard" data-staff-portal-ready="true">
+      <main id="main-content" className="staffPortalPage schoolSurface sp-dashboard" data-staff-portal-ready="true" data-theme={light ? "light" : "dark"}>
         <div className="sp-shell">
           <header className="sp-header">
             <div className="sp-header-top">
@@ -301,6 +292,11 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                 <span className="sp-crest"><img src="/images/logo.webp" alt="" width="48" height="48" /></span>
                 <span className="sp-brand-text"><strong>Way to Success</strong><small>STANDARD SCHOOLS</small></span>
               </Link>
+              <button className="sp-icon-btn sp-theme" type="button" onClick={toggleTheme}
+                aria-label={light ? "Switch to dark mode" : "Switch to light mode"}
+                title={light ? "Switch to dark mode" : "Switch to light mode"}>
+                {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
+              </button>
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
                   <button className="sp-icon-btn" type="button" aria-label="Open menu"><Menu size={20} aria-hidden /></button>
@@ -353,13 +349,8 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
 
           <div className={`sp-panel ${tab === "analysis" || tab === "history" ? "" : "sp-night"}`} id={`sp-panel-${tab}`} role="tabpanel">
             {(tab === "home" || tab === "duties") && <DutyCard view={view} calendar={!!status} portfolios={portfolioNames}
-              management={access.management} analysis={() => setTab("analysis")} registry={access.centralRegistry ? launchUrls.centralRegistry : undefined}
+              registry={access.centralRegistry ? launchUrls.centralRegistry : undefined}
               results={access.results ? launchUrls.results : undefined} />}
-            {tab === "home" && <section className="sp-overview">
-              <h2>Work Overview</h2>
-              {metrics.length ? <div className="sp-metrics">{metrics.map(metric => <div key={metric.label}><strong>{metric.value}</strong>{metric.label}</div>)}</div>
-                : <p className="sp-muted">{status && !view.data && !view.failed ? "Loading your overview…" : "No work figures available for this term."}</p>}
-            </section>}
             {(tab === "home" || tab === "modules") && (
               <section className="sp-home" aria-labelledby="home-heading">
                 <div className="sp-section-head">
