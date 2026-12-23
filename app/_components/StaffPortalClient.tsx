@@ -362,8 +362,6 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                   <ModuleCard href="/teaching-compass" icon="compass" title="Teaching Compass" description="Schemes and notes" />
                   <ModuleCard href="/exams" icon="exams" title="Exam Collation" description="Questions and deadlines" />
                   {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Payments and cash book" />}
-                  {access.attendance && <ModuleCard href={launchUrls.attendance} icon="attendance" title="Attendance" description="Attendance records" launch={launchModule} />}
-                  {access.notifications && <ModuleCard href={launchUrls.notifications} icon="notifications" title="Notifications" description="School messages" launch={launchModule} />}
                   <ModuleCard href={assistantHref} icon="assistant" title="Assistant" description={assistantAllowed ? "School-wide insights" : "Help with your work"} />
                 </div>
               </section>
