@@ -60,9 +60,7 @@ export default function AccountRecoveryPage() {
     setBusy(true);
     setMessage("");
     try {
-      const body = token
-        ? { action: "complete", token, password, confirmPassword }
-        : { action: "shared_code", email: login.trim(), code: code.trim(), password, confirmPassword };
+      const body = { action: "email_reset", email: login.trim(), password, confirmPassword };
       const response = await fetch("/api/account-recovery", {
         method: "POST",
         credentials: "same-origin",
@@ -77,7 +75,7 @@ export default function AccountRecoveryPage() {
       setCompleted(true);
       setPassword("");
       setConfirmPassword("");
-      showMessage("Your password has been saved. Return to sign in with your Staff Number.", "success");
+      showMessage("If this email belongs to an approved staff account, the new password has been saved. Sign in with your email and new password.", "success");
     } catch (error) {
       const errorCode = error && typeof error === "object" && "code" in error ? String(error.code) : "RECOVERY_SERVICE_UNAVAILABLE";
       showMessage(friendlyMessage(errorCode), "error");
@@ -98,31 +96,26 @@ export default function AccountRecoveryPage() {
         <p className="eyebrow">{entryLabel.toUpperCase()}</p>
         <h1 id="recovery-title">{completed ? "Password saved." : "Forgot Password"}</h1>
         <p>
-          {tokenFlow
-            ? "Choose a new password to continue using the School Portal."
-            : "This is where a staff password is set. Use it if you have never been given one, or if you have forgotten yours: enter your staff email and the shared school key, then choose a password of at least 7 characters."}
+          Enter your registered staff email and choose a new password of at least 7 characters.
         </p>
         {!ready ? <p className="portalEntryNotice">Preparing the secure form…</p> : null}
 
         {ready && !completed ? <form className="portalAuthForm" onSubmit={submit}>
-          {!tokenFlow ? <label>Staff email
+          <label>Registered email
             <input autoComplete="email" type="email" required maxLength={254} value={login} onChange={(event) => setLogin(event.target.value)} placeholder="name@waytosuccessschools.com" />
-          </label> : null}
-          {!tokenFlow ? <label>School key
-            <input autoComplete="off" spellCheck={false} type="text" required maxLength={64} value={code} onChange={(event) => setCode(event.target.value)} placeholder="The shared key" />
-          </label> : null}
+          </label>
           <label>New password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={512} value={password} onChange={(event) => setPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} />
               <button className="portalPasswordToggle" type="button" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide password" : "Show password"}</button>
             </span>
           </label>
           <label>Confirm new password
             <span className="portalPasswordControl">
-              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={512} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              <input autoComplete="new-password" type={showPassword ? "text" : "password"} required minLength={7} maxLength={72} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
             </span>
           </label>
-          <p className="portalFormHelp">At least 7 characters, no capitals or numbers needed. Registry management holds the school key.</p>
+          <p className="portalFormHelp">At least 7 characters, no capitals or numbers needed.</p>
           <button className="primaryButton" disabled={busy} type="submit">{busy ? "Saving password…" : "Reset Password"}</button>
         </form> : null}
 

@@ -27,7 +27,17 @@ export async function POST(request: NextRequest) {
   const action = textValue((input as Record<string, unknown>).action, 32).toLowerCase();
   let payload: Record<string, unknown>;
 
-  if (action === "shared_code") {
+  if (action === "email_reset") {
+    const email = textValue((input as Record<string, unknown>).email ?? (input as Record<string, unknown>).login, 254).toLowerCase();
+    const passwordValue = (input as Record<string, unknown>).password;
+    const confirmPasswordValue = (input as Record<string, unknown>).confirmPassword;
+    const password: string = typeof passwordValue === "string" ? passwordValue : "";
+    const confirmPassword: string = typeof confirmPasswordValue === "string" ? confirmPasswordValue : "";
+    if (!email || !password || password !== confirmPassword || password.length < 7 || new TextEncoder().encode(password).length > 72) {
+      return json({ ok: false, code: "PASSWORD_CONFIRMATION_REQUIRED" }, 400);
+    }
+    payload = { action: "email_reset", email, password, confirmPassword };
+  } else if (action === "shared_code") {
     const email = textValue((input as Record<string, unknown>).email ?? (input as Record<string, unknown>).login, 254);
     const code = textValue((input as Record<string, unknown>).code, 64);
     const passwordValue = (input as Record<string, unknown>).password;
