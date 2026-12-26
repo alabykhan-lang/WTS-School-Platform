@@ -162,7 +162,7 @@ export function StaffProfileDialog({ open, onClose, name, designation, staffNumb
           <div><dt>Staff number</dt><dd>{staffNumber || "Not assigned"}</dd></div>
           <div><dt>Session</dt><dd>{session ? `${session} · ${term || ""}` : "Not available"}</dd></div>
         </dl>
-        <p className="sp-profile-note">Your photograph, name and designation come from the school staff records. Contact management or the Central Registry to update them.</p>
+        <p className="sp-profile-note">Open Central Registry → Staff to add your phone number, WhatsApp number, address, emergency contact and photograph. Contact management to change your name or designation.</p>
       </div>
       <div className="sp-sheet-actions">
         <button type="button" className="sp-btn sp-btn-ghost" onClick={onClose}>Close</button>
