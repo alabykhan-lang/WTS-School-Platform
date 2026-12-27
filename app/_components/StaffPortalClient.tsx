@@ -27,6 +27,7 @@ type WorkspacePerson = {
   staff_id?: string;
   staff_number?: string | null;
   full_name?: string | null;
+  title?: string | null;
   designation?: string | null;
   staff_category?: string | null;
   employment_status?: string | null;
@@ -386,6 +387,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
           open={profileOpen}
           onClose={() => setProfileOpen(false)}
           name={fullName}
+          title={person.title}
           designation={designation}
           staffNumber={person.staff_number}
           photoUrl={person.photo_url}

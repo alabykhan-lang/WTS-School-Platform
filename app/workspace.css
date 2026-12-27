@@ -662,9 +662,9 @@ body:has(.portalEntryPage) { background: #eef4f1; }
 .portalEntryCard > p:not(.eyebrow):not(.portalAuthMessage):not(.portalFormHelp) { color: #536477; font-size: 14px; line-height: 1.7; }
 .portalAuthForm { display: grid; gap: 17px; margin-top: 28px; }
 .portalAuthForm label { display: grid; gap: 8px; color: var(--navy); font-size: 12px; font-weight: 850; }
-.portalAuthForm input, .portalAuthForm textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd9d2; border-radius: 12px; padding: 13px 14px; background: #fbfdfb; color: var(--navy); font: inherit; font-size: 14px; outline: none; }
+.portalAuthForm input, .portalAuthForm select, .portalAuthForm textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd9d2; border-radius: 12px; padding: 13px 14px; background: #fbfdfb; color: var(--navy); font: inherit; font-size: 14px; outline: none; }
 .portalAuthForm textarea { resize: vertical; min-height: 86px; }
-.portalAuthForm input:focus, .portalAuthForm textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(49,126,92,.12); }
+.portalAuthForm input:focus, .portalAuthForm select:focus, .portalAuthForm textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(49,126,92,.12); }
 .portalPasswordControl { position: relative; display: flex; align-items: stretch; }
 .portalPasswordControl input { padding-right: 112px; }
 .portalPasswordToggle { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); border: 0; border-radius: 8px; padding: 7px 8px; background: #e6f2ec; color: var(--green); cursor: pointer; font-size: 10px; font-weight: 850; }

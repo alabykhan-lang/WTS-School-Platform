@@ -5,15 +5,16 @@ import { POST } from "../app/api/staff-registration/route.ts";
 import { portalOrigins } from "../data/portal-config.ts";
 
 const page = readFileSync(new URL("../app/portal/register/page.tsx", import.meta.url), "utf8");
-assert.deepEqual([...page.matchAll(/<input name="([^"]+)"/g)].map(match => match[1]),
-  ["fullName", "email", "password", "confirmPassword"]);
+assert.deepEqual([...page.matchAll(/<(?:input|select) name="([^"]+)"/g)].map(match => match[1]),
+  ["title", "fullName", "email", "password", "confirmPassword"]);
+assert.match(page, /TITLES = \["Miss", "Mrs", "Mr"\]/);
 assert.doesNotMatch(page, /<textarea|type="file"|sign in right away|activated immediately/i);
 assert.match(page, /form\.password !== form\.confirmPassword[\s\S]*?return;[\s\S]*?await fetch/);
 assert.match(page, /waiting list/);
 assert.match(page, /cannot sign in until management approves/);
 
 const password = " "+"!".repeat(5)+" ";
-const valid = { fullName: "Staff Test", email: "staff@example.invalid", password, confirmPassword: password };
+const valid = { title: "Mrs", fullName: "Staff Test", email: "staff@example.invalid", password, confirmPassword: password };
 const pending = { ok: true, code: "STAFF_REGISTRATION_PENDING", status: "pending" };
 const duplicate = { ok: false, code: "STAFF_REGISTRATION_ALREADY_ON_FILE" };
 const submit = body => POST(new Request("http://localhost/api/staff-registration", {
@@ -27,7 +28,7 @@ try {
     calls.push({ url: String(url), method: options.method, body: JSON.parse(options.body) });
     return upstream;
   };
-  for (const invalid of [null, [], { ...valid, fullName: " " }, { ...valid, email: "bad" },
+  for (const invalid of [null, [], { ...valid, title: "" }, { ...valid, title: "Dr" }, { ...valid, fullName: " " }, { ...valid, email: "bad" },
     { ...valid, password: "a".repeat(6), confirmPassword: "a".repeat(6) },
     { ...valid, confirmPassword: undefined }, { ...valid, confirmPassword: password.trim() }]) {
     assert.equal((await submit(invalid)).status, 400);

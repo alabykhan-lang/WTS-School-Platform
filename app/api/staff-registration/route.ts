@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
     return json({ ok: false, code: "INVALID_REQUEST" }, 400);
   }
   const body = input as Record<string, unknown>;
+  const title = typeof body.title === "string" ? body.title.trim() : "";
   const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const confirmPassword = body.confirmPassword;
@@ -30,10 +31,11 @@ export async function POST(request: NextRequest) {
   }
 
   if (password !== confirmPassword) return json({ ok: false, code: "PASSWORD_MISMATCH" }, 400);
+  if (!["Miss", "Mrs", "Mr"].includes(title)) return json({ ok: false, code: "TITLE_REQUIRED" }, 400);
   if (fullName.length < 2 || fullName.length > 160) return json({ ok: false, code: "FULL_NAME_REQUIRED" }, 400);
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, code: "VALID_EMAIL_REQUIRED" }, 400);
 
-  const payload = { fullName, email, password, confirmPassword };
+  const payload = { title, fullName, email, password, confirmPassword };
 
   try {
     const response = await fetch(new URL("/api/staff-registration", portalOrigins.centralRegistry + "/"), {

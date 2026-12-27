@@ -5,10 +5,12 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { safeWorkspaceReturnTo, workspaceSignInHref } from "../../../data/workspace-return";
 
-const emptyForm = { fullName: "", email: "", password: "", confirmPassword: "" };
+const emptyForm = { title: "", fullName: "", email: "", password: "", confirmPassword: "" };
+const TITLES = ["Miss", "Mrs", "Mr"];
 
 function friendlyMessage(code: string) {
   const messages: Record<string, string> = {
+    TITLE_REQUIRED: "Select your title.",
     FULL_NAME_REQUIRED: "Enter your full name.",
     VALID_EMAIL_REQUIRED: "Enter a valid email address.",
     PASSWORD_MISMATCH: "Passwords do not match. Enter the same password in both fields.",
@@ -84,6 +86,7 @@ export default function StaffRegistrationPage() {
         </div>
 
         {!submitted ? <form className="portalAuthForm portalRegistrationForm" onSubmit={submit}>
+          <label>Title<select name="title" autoComplete="honorific-prefix" required value={form.title} onChange={(event) => updateField("title", event.target.value)}><option value="">Select title</option>{TITLES.map((title) => <option key={title} value={title}>{title}</option>)}</select></label>
           <label>Full Name<input name="fullName" autoComplete="name" required maxLength={160} value={form.fullName} onChange={(event) => updateField("fullName", event.target.value)} /></label>
           <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={(event) => updateField("email", event.target.value)} /></label>
           <label>Password<input name="password" type="password" autoComplete="new-password" required minLength={7} maxLength={512} placeholder="At least 7 characters" value={form.password} onChange={(event) => updateField("password", event.target.value)} /></label>

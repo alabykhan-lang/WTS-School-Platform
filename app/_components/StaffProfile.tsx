@@ -142,8 +142,8 @@ export function SheetHead({ id, title, subtitle, onClose, busy = false }: { id?:
 }
 
 /** Staff profile: photograph (or initials), identity facts, and sign out. */
-export function StaffProfileDialog({ open, onClose, name, designation, staffNumber, photoUrl, session, term, roleLabel, onSignOut }: {
-  open: boolean; onClose: () => void; name?: string | null; designation?: string | null; staffNumber?: string | null;
+export function StaffProfileDialog({ open, onClose, name, title, designation, staffNumber, photoUrl, session, term, roleLabel, onSignOut }: {
+  open: boolean; onClose: () => void; name?: string | null; title?: string | null; designation?: string | null; staffNumber?: string | null;
   photoUrl?: string | null; session?: string | null; term?: string | null; roleLabel?: string | null; onSignOut?: () => void;
 }) {
   return (
@@ -153,12 +153,13 @@ export function StaffProfileDialog({ open, onClose, name, designation, staffNumb
         <div className="sp-profile-top">
           <StaffAvatar name={name} photoUrl={photoUrl} size="lg" />
           <div>
-            <strong>{name || "Staff member"}</strong>
+            <strong>{title ? `${title} ${name || "Staff member"}` : name || "Staff member"}</strong>
             <span>{designation || "School staff"}</span>
             {roleLabel ? <em>{roleLabel}</em> : null}
           </div>
         </div>
         <dl className="sp-profile-facts">
+          {title ? <div><dt>Title</dt><dd>{title}</dd></div> : null}
           <div><dt>Staff number</dt><dd>{staffNumber || "Not assigned"}</dd></div>
           <div><dt>Session</dt><dd>{session ? `${session} · ${term || ""}` : "Not available"}</dd></div>
         </dl>
