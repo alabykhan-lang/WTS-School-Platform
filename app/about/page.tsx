@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { PageBanner } from "../_components/PageBanner";
 import { createPageMetadata } from "../_components/page-metadata";
-import { proprietorPhoto, school, values } from "../_components/site-data";
+import { alumni, proprietorPhoto, school, values } from "../_components/site-data";
 
 export const metadata: Metadata = createPageMetadata({
   title: "About Us",
@@ -108,6 +108,36 @@ export default function AboutPage() {
       <section className="section milestoneSection">
         <div className="milestonePhoto"><Image src="/images/campus2.webp" alt="A view across the Way to Success Standard Schools campus" fill sizes="(max-width: 850px) 90vw, 45vw" /></div>
         <div><p className="eyebrow">MILESTONES</p><h2>A journey worth celebrating.</h2><ul className="milestoneList"><li><strong>2017</strong><span>Way to Success Standard Schools begins serving learners in Ejigbo.</span></li><li><strong>Today</strong><span>A complete school journey now extends from Creche through SS 3.</span></li><li><strong>Forward</strong><span>Our community continues to grow in learning, opportunity and purpose.</span></li></ul></div>
+      </section>
+
+      <section id="alumni" className="section alumniSection" aria-labelledby="alumni-heading">
+        <div className="sectionHeading left">
+          <p className="eyebrow">OUR ALUMNI</p>
+          <h2 id="alumni-heading">Pioneer SS3 Graduating Class 2025/2026</h2>
+          <p>Our first graduating class in school history.</p>
+        </div>
+        <div className="alumniSpotlight">
+          <p className="alumniClassMessage">“Together we leave, forever grateful. Together we rise, ready for tomorrow.”</p>
+          <div className="alumniQuotes">
+            <blockquote>
+              <p>“Great schools are not measured by their buildings, but by the dreams they inspire and the leaders they raise.”</p>
+              <cite>Senior Boy</cite>
+            </blockquote>
+            <blockquote>
+              <p>“This moment is not an end; rather, it is the beginning of a greater journey.”</p>
+              <cite>Senior Girl — Maruf Hanifat</cite>
+            </blockquote>
+          </div>
+        </div>
+        <div className="alumniGrid">
+          {alumni.map(({ name, ambition, photo }) => (
+            <article key={photo} className="alumniCard">
+              <Image src={photo} alt={`${name} — ${ambition}`} width={400} height={500} sizes="(max-width: 650px) 46vw, (max-width: 1050px) 30vw, 22vw" loading="lazy" />
+              <h3>{name}</h3>
+              <p>{ambition}</p>
+            </article>
+          ))}
+        </div>
       </section>
     </main>
   );

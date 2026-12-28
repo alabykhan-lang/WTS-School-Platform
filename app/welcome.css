@@ -67,6 +67,9 @@ body:has(.welcome) .copyright {width:100%; margin:0; padding-top:16px;}
 .wAnthem h2 {margin-top:0;}
 .wStanzas {display:flex;flex-wrap:wrap;column-gap:clamp(20px,5vw,64px);}
 .wStanzas p {white-space:normal;overflow-wrap:break-word;}
+.wNews {background:var(--night);color:white;}
+.wNews .newsGrid {color:var(--night);}
+.wNews .wBlock > a {color:var(--sea);}
 
 .wVisit {text-align:center;padding:48px 0;}
 .wVisit p {margin-inline:auto;max-width:60ch;}

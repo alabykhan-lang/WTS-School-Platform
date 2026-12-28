@@ -94,8 +94,8 @@ export default function Home() {
       </section>
 
       <section className="wFoam" aria-labelledby="w-alumni-heading"><div className="wWrap wBlock">
-        <h2 id="w-alumni-heading">Pioneer SS3 Class 2025/2026</h2>
-        <p className="wLongCopy">Together we leave, forever grateful. Together we rise, ready for tomorrow.</p>
+        <small>Our first graduating class</small><h2 id="w-alumni-heading">Pioneer SS3 Graduating Class 2025/2026</h2>
+        <p className="wLongCopy">“Together we leave, forever grateful. Together we rise, ready for tomorrow.”</p>
         <div className="wAlumniGrid">
           {alumni.slice(0, 8).map(({ name, ambition, photo }) => (
             <article key={photo}>
@@ -105,7 +105,7 @@ export default function Home() {
             </article>
           ))}
         </div>
-        <Link href="/about#alumni">Meet the pioneer class <ArrowRight /></Link>
+        <Link href="/about#alumni">Meet our alumni <ArrowRight /></Link>
       </div></section>
 
       <section className="wWrap wBlock">
@@ -162,11 +162,11 @@ export default function Home() {
         <Link href="/gallery#photos">View the gallery <ArrowRight /></Link>
       </section>
       {latestNews.length > 0 && (
-        <section className="wWrap wBlock">
+        <section className="wNews"><div className="wWrap wBlock">
           <h2>Latest news</h2>
           <div className="newsGrid">{latestNews.map(item => <NewsCard key={item.id} item={item} />)}</div>
           <Link href="/news">All news <ArrowRight /></Link>
-        </section>
+        </div></section>
       )}
       <section className="wVisit"><div className="wWrap">
         <small>Admissions</small><h2>Visit us in Ejigbo</h2>
