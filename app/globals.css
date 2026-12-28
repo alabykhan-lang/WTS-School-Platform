@@ -52,3 +52,6 @@ img{display:block;max-width:100%}
 @media(max-width:650px){.alumniSpotlight{padding:26px 22px}.alumniGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.alumniCard h3{font-size:16px;margin:10px 10px 3px}.alumniCard p{font-size:13px;margin:0 10px 12px}}
 
 
+
+/* Gallery filter pills: single-row horizontal scroll on mobile */
+@media(max-width:650px){.galleryCollection .galleryFilters{flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-bottom:24px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}.galleryCollection .galleryFilters::-webkit-scrollbar{display:none}.galleryCollection .galleryFilters button{flex:0 0 auto;white-space:nowrap}}
