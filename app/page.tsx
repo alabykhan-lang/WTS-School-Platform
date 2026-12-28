@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { NewsCard } from "./_components/NewsCard";
 import { createPageMetadata } from "./_components/page-metadata";
-import { eventPhotos, programmes, school } from "./_components/site-data";
+import { alumni, eventPhotos, galleryImages, programmes, proprietorPhoto, school } from "./_components/site-data";
 import { getIndexablePublicNewsItems } from "../data/news";
 
 import { ArrowRight, MapPin, MessageCircle, Navigation, CalendarDays, GraduationCap, Heart } from "lucide-react";
@@ -48,6 +48,11 @@ export default function Home() {
         <span><MapPin />Ifedapo, Ejigbo</span><span><Heart />{school.motto}</span>
       </div></div>
 
+      <section className="wFoam"><div className="wWrap wBlock">
+        <small>What we believe</small><h2>Our philosophy</h2>
+        <p className="wLongCopy">At Way to Success Standard Schools, we believe education is a transformative force that nurtures lifelong learners, critical thinkers, and responsible citizens. We are committed to providing a holistic learning environment where students develop intellectual curiosity, moral integrity, and social responsibility. Through innovative teaching methods, character-building programmes, and a strong partnership with families and the community, we prepare our students to excel academically and contribute meaningfully to society. Our philosophy is rooted in the belief that every child has unique potential, and it is our duty to nurture and guide them toward achieving excellence in all aspects of life.</p>
+      </div></section>
+
       <section className="wWrap wBlock" id="stages">
         <small>Academics</small><h2>Three stages of learning</h2>
         <div className="wGrid">
@@ -59,6 +64,33 @@ export default function Home() {
           ))}
         </div>
         <Link href="/academics">Explore academics <ArrowRight /></Link>
+      </section>
+
+      <section className="wFoam"><div className="wWrap wBlock wProprietor">
+        <Image src={proprietorPhoto} alt="Yekeen Samad Tunde" width={340} height={425} sizes="(max-width: 378px) 90vw, 340px" />
+        <div>
+          <small>A message from the proprietor</small><h2>Yekeen Samad Tunde</h2>
+          <p>We give thanks to Almighty Allah for how far the school has come since 2017. From a little beginning, it has grown into an institution recognised for excellence, discipline and quality education. Teachers are its heartbeat: a school is only as strong as the people who teach within its walls.</p>
+          <blockquote><p>“When you want to go fast, go alone; when you want to go far, go together.”</p></blockquote>
+          <p>To our pioneer SS3 class:</p>
+          <blockquote><p>“You are not merely graduating; you are writing history. You are the first fruits of a vision that began in 2017.”</p></blockquote>
+          <p>Carry forward discipline, integrity, resilience, hard work, respect, moral excellence and the fear of Allah.</p>
+          <blockquote>
+            <p>“Education may not immediately make you rich, but it will make you valuable wherever you find yourself.”</p>
+            <p>“Remain focused. Remain disciplined. Remain prayerful.”</p>
+            <p>“Success is not measured by how high you climb, but by how many lives you uplift while climbing.”</p>
+          </blockquote>
+        </div>
+      </div></section>
+
+      <section className="wWrap wBlock">
+        <small>School history</small><h2>Our journey</h2>
+        <p className="wLongCopy">The Making of Tomorrow — From Humble Beginnings to Limitless Horizons.</p>
+        <ol className="wTimeline" role="list">
+          <li><h3>2017</h3><p>Founded on 11 September 2017 at Ope Olori Meji, Ejigbo, with the dedication of our pioneer teachers and the support of benefactor Alhaji M. Y. Titilope.</p></li>
+          <li><h3>2020</h3><p>The school relocated to its permanent site in Ifedapo Community.</p></li>
+          <li><h3>Today</h3><p>Our campus spans over an acre and includes classrooms, a multipurpose hall, laboratories, an ICT centre and a library. Learners take part in academic, sporting and extracurricular competitions at local and state levels.</p></li>
+        </ol>
       </section>
 
       <section className="wWhy"><div className="wWrap wSplit">
