@@ -94,7 +94,7 @@ export default function Home() {
       </section>
 
       <section className="wFoam" aria-labelledby="w-alumni-heading"><div className="wWrap wBlock">
-        <h2 id="w-alumni-heading">Pioneer alumni</h2>
+        <h2 id="w-alumni-heading">Pioneer SS3 Graduating Class 2025/2026</h2>
         <p>Together we leave forever grateful<br />Together we rise ready for tomorrow</p>
         <div className="wAlumniGrid">
           {alumni.slice(0, 8).map(({ name, ambition, photo }) => (
@@ -106,6 +106,42 @@ export default function Home() {
           ))}
         </div>
         <Link href="/about#alumni">Meet our alumni <ArrowRight /></Link>
+      </div></section>
+
+      <section className="wWrap wBlock">
+        <small>In pictures</small><h2>Explore the gallery</h2>
+        <div className="wGalleryPreview">
+          {[
+            ["competitions", "Moments of focus teamwork and achievement"],
+            ["sports", "Discipline teamwork courage and respect"],
+            ["excursions", "Learning beyond the classroom"],
+            ["others", "Joy growth creativity and community"],
+          ].map(([category, caption]) => {
+            const photo = galleryImages.find(image => image.category === category);
+            return photo && (
+              <figure key={category}>
+                <div><Image src={photo.src} alt={photo.alt} fill sizes="(max-width: 800px) 45vw, (max-width: 1244px) 22vw, 270px" /></div>
+                <figcaption><strong>{photo.categoryLabel}</strong>{caption}</figcaption>
+              </figure>
+            );
+          })}
+        </div>
+        <Link href="/gallery">See the full gallery <ArrowRight /></Link>
+      </section>
+
+      <section className="wAnthem"><div className="wWrap">
+        <h2>School anthem</h2>
+        <div className="wStanzas">
+          <p>Way to Success, Nigeria&apos;s most vibrant school.<br />
+            We are pious, prayerful, progressive,<br />
+            Attainment in all endeavours.<br />
+            Forward ever, backward never.</p>
+          <p>For learning and creation,<br />
+            Way to Success, I cherish.<br />
+            There is only one way to success in the universe;<br />
+            Another way to success is the counterfeit.<br />
+            Way! Way!! Way!!!</p>
+        </div>
       </div></section>
 
       <section className="wWhy"><div className="wWrap wSplit">

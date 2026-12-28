@@ -57,6 +57,17 @@ body:has(.welcome) .copyright {width:100%; margin:0; padding-top:16px;}
 .wAlumniGrid img {display:block;aspect-ratio:4/5;object-fit:cover;object-position:top;border-radius:0;}
 .wAlumniGrid h3 {margin:12px 12px 0;font-size:clamp(16px,2vw,21px);}
 .wAlumniGrid p {margin:4px 12px 12px;color:var(--deep);font-size:14px;}
+.wGalleryPreview {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,2vw,20px);margin-top:28px;}
+.wGalleryPreview figure {margin:0;overflow-wrap:anywhere;}
+.wGalleryPreview figure > div {position:relative;aspect-ratio:4/3;}
+.wGalleryPreview img {object-fit:cover;}
+.wGalleryPreview figcaption {margin-top:8px;font-size:14px;}
+.wGalleryPreview strong {display:block;margin-bottom:4px;font-size:16px;}
+.wAnthem {background:var(--night);color:white;padding-block:clamp(28px,4vw,48px);}
+.wAnthem h2 {margin-top:0;}
+.wStanzas {display:flex;flex-wrap:wrap;column-gap:clamp(20px,5vw,64px);}
+.wStanzas p {white-space:normal;overflow-wrap:break-word;}
+
 .wVisit {text-align:center;padding:48px 0;}
 .wVisit p {margin-inline:auto;max-width:60ch;}
 .wVisit .wActions {justify-content:center;}
@@ -70,7 +81,7 @@ body:has(.welcome) .copyright {width:100%; margin:0; padding-top:16px;}
   .wSplit img {border-radius:36px 14px;box-shadow:5px 5px var(--sea);}
   .wWhy img {order:2;}
   .wProprietor,.wTimeline {grid-template-columns:minmax(0,1fr);}
-  .wAlumniGrid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .wAlumniGrid,.wGalleryPreview {grid-template-columns:repeat(2,minmax(0,1fr));}
   .wGrid {grid-template-columns:1fr;gap:16px;}
   .wGrid:has(> img) {grid-template-columns:1fr 1fr;gap:10px;}
   .wGrid img:first-child {grid-column:1/-1;}
