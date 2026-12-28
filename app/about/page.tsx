@@ -130,11 +130,10 @@ export default function AboutPage() {
           </div>
         </div>
         <div className="alumniGrid">
-          {alumni.map(({ name, ambition, photo }) => (
+          {alumni.map(({ name, photo }) => (
             <article key={photo} className="alumniCard">
-              <Image src={photo} alt={`${name} — ${ambition}`} width={400} height={500} sizes="(max-width: 650px) 46vw, (max-width: 1050px) 30vw, 22vw" loading="lazy" />
+              <Image src={photo} alt={`${name}, Pioneer SS3 graduating class 2025/2026`} width={400} height={500} sizes="(max-width: 650px) 46vw, (max-width: 1050px) 30vw, 22vw" loading="lazy" />
               <h3>{name}</h3>
-              <p>{ambition}</p>
             </article>
           ))}
         </div>

@@ -55,8 +55,7 @@ body:has(.welcome) .copyright {width:100%; margin:0; padding-top:16px;}
 .wAlumniGrid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,2vw,20px);margin-top:28px;}
 .wAlumniGrid article {background:white;border:1px solid var(--line);border-radius:18px;overflow:hidden;overflow-wrap:anywhere;}
 .wAlumniGrid img {display:block;aspect-ratio:4/5;object-fit:cover;object-position:top;border-radius:0;}
-.wAlumniGrid h3 {margin:12px 12px 0;font-size:clamp(16px,2vw,21px);}
-.wAlumniGrid p {margin:4px 12px 12px;color:var(--deep);font-size:14px;}
+.wAlumniGrid h3 {margin:14px 14px 16px;font-size:clamp(16px,2vw,21px);}
 .wGalleryPreview {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,2vw,20px);margin-top:28px;}
 .wGalleryPreview figure {margin:0;overflow-wrap:anywhere;}
 .wGalleryPreview figure > div {position:relative;aspect-ratio:4/3;}
@@ -92,7 +91,6 @@ body:has(.welcome) .copyright {width:100%; margin:0; padding-top:16px;}
   .wArt {float:right;width:74px;margin:0 0 6px 6px;}
   .wGrid article p {clear:both;}
   .welcome p {font-size:16px;line-height:1.55;}
-  .wAlumniGrid p {font-size:14px;}
   .wFacts .wWrap {gap:14px 8px;grid-template-columns:1fr 1.2fr;padding:20px 0;}
   .wFacts span {font-size:13px;gap:6px;}
   body:has(.welcome) .brand small {font-size:9px;letter-spacing:0;}

@@ -97,11 +97,10 @@ export default function Home() {
         <small>Our first graduating class</small><h2 id="w-alumni-heading">Pioneer SS3 Graduating Class 2025/2026</h2>
         <p className="wLongCopy">“Together we leave, forever grateful. Together we rise, ready for tomorrow.”</p>
         <div className="wAlumniGrid">
-          {alumni.slice(0, 8).map(({ name, ambition, photo }) => (
+          {alumni.slice(0, 8).map(({ name, photo }) => (
             <article key={photo}>
               <Image src={photo} alt="" width={320} height={400} loading="lazy" sizes="(max-width: 800px) 45vw, (max-width: 1244px) 23vw, 280px" />
               <h3>{name}</h3>
-              <p>{ambition}</p>
             </article>
           ))}
         </div>
