@@ -94,8 +94,8 @@ export default function Home() {
       </section>
 
       <section className="wFoam" aria-labelledby="w-alumni-heading"><div className="wWrap wBlock">
-        <h2 id="w-alumni-heading">Pioneer SS3 Graduating Class 2025/2026</h2>
-        <p>Together we leave forever grateful<br />Together we rise ready for tomorrow</p>
+        <h2 id="w-alumni-heading">Pioneer SS3 Class 2025/2026</h2>
+        <p className="wLongCopy">Together we leave, forever grateful. Together we rise, ready for tomorrow.</p>
         <div className="wAlumniGrid">
           {alumni.slice(0, 8).map(({ name, ambition, photo }) => (
             <article key={photo}>
@@ -105,17 +105,17 @@ export default function Home() {
             </article>
           ))}
         </div>
-        <Link href="/about#alumni">Meet our alumni <ArrowRight /></Link>
+        <Link href="/about#alumni">Meet the pioneer class <ArrowRight /></Link>
       </div></section>
 
       <section className="wWrap wBlock">
         <small>In pictures</small><h2>Explore the gallery</h2>
         <div className="wGalleryPreview">
           {[
-            ["competitions", "Moments of focus teamwork and achievement"],
-            ["sports", "Discipline teamwork courage and respect"],
+            ["competitions", "Moments of focus, teamwork and achievement"],
+            ["sports", "Discipline, teamwork and competing with courage and respect"],
             ["excursions", "Learning beyond the classroom"],
-            ["others", "Joy growth creativity and community"],
+            ["others", "Joy, growth, creativity and community"],
           ].map(([category, caption]) => {
             const photo = galleryImages.find(image => image.category === category);
             return photo && (
