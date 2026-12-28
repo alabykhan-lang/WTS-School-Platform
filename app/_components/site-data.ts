@@ -59,6 +59,12 @@ export const eventPhotos = [
   { src: "/images/cultural-6.webp", alt: "Participants lined up in matching blue tunics and caps at the school event" },
 ] as const;
 
+function magazineGallery(category: string, categoryLabel: string, photos: readonly (readonly [string, string])[]) {
+  return photos.map(([src, alt]) => ({
+    src, alt, category, categoryLabel, title: alt, text: null, className: undefined,
+  }));
+}
+
 export const galleryImages = [
   ...eventPhotos.map(photo => ({
     ...photo, category: "events", categoryLabel: "Events",
@@ -118,6 +124,36 @@ export const galleryImages = [
     categoryLabel: "Academic Activities",
     className: undefined,
   },
+  ...magazineGallery("competitions", "Competitions", [
+    ["/images/gallery/competitions-1.webp", "Students receiving a competition prize with officials"],
+    ["/images/gallery/competitions-2.webp", "Students proudly holding their competition gift"],
+    ["/images/gallery/competitions-3.webp", "Learners displaying certificates and awards"],
+    ["/images/gallery/competitions-4.webp", "Students and teacher celebrating an award"],
+    ["/images/gallery/competitions-5.webp", "A learner receiving a prize at a school competition"],
+    ["/images/gallery/competitions-6.webp", "Students receiving fans as competition prizes"],
+  ]),
+  ...magazineGallery("sports", "Sports", [
+    ["/images/gallery/sports-1.webp", "Students gathered for a school sports event"],
+    ["/images/gallery/sports-2.webp", "A school team posing together on the field"],
+    ["/images/gallery/sports-3.webp", "Learners in sports kit at an inter-house event"],
+    ["/images/gallery/sports-4.webp", "A student receiving a trophy and certificate"],
+    ["/images/gallery/sports-5.webp", "Celebrating a trophy win at sports day"],
+  ]),
+  ...magazineGallery("excursions", "Excursions", [
+    ["/images/gallery/excursions-1.webp", "Students exploring exhibits on an educational excursion"],
+    ["/images/gallery/excursions-2.webp", "Learners and teachers posing during an excursion"],
+    ["/images/gallery/excursions-3.webp", "Students viewing artwork at a gallery visit"],
+    ["/images/gallery/excursions-4.webp", "Group photograph at an excursion landmark"],
+    ["/images/gallery/excursions-5.webp", "Students enjoying the view on an excursion"],
+  ]),
+  ...magazineGallery("others", "Others", [
+    ["/images/gallery/others-1.webp", "Cultural celebration at the school"],
+    ["/images/gallery/others-2.webp", "A cultural dance performance"],
+    ["/images/gallery/others-3.webp", "Graduating students in gowns at the valedictory celebration"],
+    ["/images/gallery/others-4.webp", "Caps in the air at graduation"],
+    ["/images/gallery/others-5.webp", "The school community gathered together"],
+    ["/images/gallery/others-6.webp", "Students smiling together at a school event"],
+  ]),
 ] as const;
 
 export const galleryCategories = [
@@ -129,7 +165,37 @@ export const galleryCategories = [
   { id: "excursions", label: "Excursions" },
   { id: "sports", label: "Sports" },
   { id: "awards-achievements", label: "Awards and Achievements" },
+  { id: "others", label: "Others" },
   { id: "graduation", label: "Graduation" },
 ] as const;
 
 export type GalleryCategoryId = (typeof galleryCategories)[number]["id"];
+
+export const alumni = [
+  { name: "Bello Koyyum Adewale", ambition: "Software Engineer", photo: "/images/alumni/bello-koyyum-adewale.webp" },
+  { name: "Azeez Warith Olayide", ambition: "Footballer", photo: "/images/alumni/azeez-warith-olayide.webp" },
+  { name: "Adepoju Abdul Azeez Tunde", ambition: "Civil Engineer", photo: "/images/alumni/adepoju-abdul-azeez-tunde.webp" },
+  { name: "Mustapha Yusuph Opeyemi", ambition: "Computer Scientist", photo: "/images/alumni/mustapha-yusuph-opeyemi.webp" },
+  { name: "Ibrahim Ismail Alabi", ambition: "Computer Scientist", photo: "/images/alumni/ibrahim-ismail-alabi.webp" },
+  { name: "Abdulrasak Abdulmukit Adesina", ambition: "Engineer", photo: "/images/alumni/abdulrasak-abdulmukit-adesina.webp" },
+  { name: "Alabi Ridollahi Ayomide", ambition: "Medical Doctor", photo: "/images/alumni/alabi-ridollahi-ayomide.webp" },
+  { name: "Maruf Hanifat Adunni", ambition: "Medical Laboratory Scientist", photo: "/images/alumni/maruf-hanifat-adunni.webp" },
+  { name: "Okeleye Prayer Fumilayo", ambition: "Lecturer", photo: "/images/alumni/okeleye-prayer-fumilayo.webp" },
+  { name: "Yusuf Toheeb Idowu", ambition: "Physiotherapist", photo: "/images/alumni/yusuf-toheeb-idowu.webp" },
+  { name: "Aderinto Abdulsamad", ambition: "Medical Doctor", photo: "/images/alumni/aderinto-abdulsamad.webp" },
+  { name: "Sangotoro Bose Rosemarie", ambition: "Linguist", photo: "/images/alumni/sangotoro-bose-rosemarie.webp" },
+  { name: "Abdul Lateef Fridaos Odunyemi", ambition: "Medical Laboratory Scientist", photo: "/images/alumni/abdul-lateef-fridaos-odunyemi.webp" },
+  { name: "Balode Stella Ayomide", ambition: "Teacher", photo: "/images/alumni/balode-stella-ayomide.webp" },
+  { name: "Soliu Alimat Ajoke", ambition: "Microbiologist", photo: "/images/alumni/soliu-alimat-ajoke.webp" },
+  { name: "Dauda Aliyat Titiloye", ambition: "Teacher", photo: "/images/alumni/dauda-aliyat-titiloye.webp" },
+  { name: "Ferreira Kayinsola Abosede", ambition: "Nurse", photo: "/images/alumni/ferreira-kayinsola-abosede.webp" },
+  { name: "Akande Abdul Malik Olawale", ambition: "Medical Professional", photo: "/images/alumni/akande-abdul-malik-olawale.webp" },
+  { name: "Salaudeen Mariam Omolabake", ambition: "Physiotherapist", photo: "/images/alumni/salaudeen-mariam-omolabake.webp" },
+  { name: "Ilori Fadilat Opeyemi", ambition: "Nurse", photo: "/images/alumni/ilori-fadilat-opeyemi.webp" },
+  { name: "Olojede Victor Eniola", ambition: "Computer Scientist", photo: "/images/alumni/olojede-victor-eniola.webp" },
+  { name: "Hammed Khalid Olaitan", ambition: "Footballer", photo: "/images/alumni/hammed-khalid-olaitan.webp" },
+  { name: "Oladosu Esther Aderinsola", ambition: "Nurse", photo: "/images/alumni/oladosu-esther-aderinsola.webp" },
+  { name: "Okelola Tomilayo", ambition: "Nurse", photo: "/images/alumni/okelola-tomilayo.webp" },
+] as const;
+
+export const proprietorPhoto = "/images/proprietor.webp";
