@@ -93,6 +93,21 @@ export default function Home() {
         </ol>
       </section>
 
+      <section className="wFoam" aria-labelledby="w-alumni-heading"><div className="wWrap wBlock">
+        <h2 id="w-alumni-heading">Pioneer alumni</h2>
+        <p>Together we leave forever grateful<br />Together we rise ready for tomorrow</p>
+        <div className="wAlumniGrid">
+          {alumni.slice(0, 8).map(({ name, ambition, photo }) => (
+            <article key={photo}>
+              <Image src={photo} alt="" width={320} height={400} loading="lazy" sizes="(max-width: 800px) 45vw, (max-width: 1244px) 23vw, 280px" />
+              <h3>{name}</h3>
+              <p>{ambition}</p>
+            </article>
+          ))}
+        </div>
+        <Link href="/about#alumni">Meet our alumni <ArrowRight /></Link>
+      </div></section>
+
       <section className="wWhy"><div className="wWrap wSplit">
         <Image src="/images/students.webp" alt="WTS students in school uniform gathered outside" width={1536} height={1152} sizes="(max-width: 800px) 92vw, 45vw" />
         <div>
