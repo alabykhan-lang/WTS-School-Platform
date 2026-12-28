@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { PageBanner } from "../_components/PageBanner";
 import { createPageMetadata } from "../_components/page-metadata";
-import { school, values } from "../_components/site-data";
+import { proprietorPhoto, school, values } from "../_components/site-data";
 
 export const metadata: Metadata = createPageMetadata({
   title: "About Us",
@@ -52,13 +52,18 @@ export default function AboutPage() {
             </article>
             <article>
               <h3>GROWTH AND LEGACY</h3>
-              <p>At its inception, the school commenced operations with 57 pupils and a handful of dedicated teachers. Through the commitment of its staff, support from parents, and the grace of Almighty Allah, the institution has experienced remarkable growth.</p>
-              <p>Today, the school operates on a permanent site covering over an acre of land and boasts modern facilities, including ten classrooms, a multipurpose hall, three well-equipped laboratories, an ICT centre, and a library. The school currently employs about 35 teaching and non-teaching staff members.</p>
+              <p>At its inception, the school opened its doors to its first pupils and a handful of dedicated teachers. Through the commitment of its staff, support from parents, and the grace of Almighty Allah, the institution has experienced remarkable growth.</p>
+              <p>Today, the school operates on a permanent site covering over an acre of land and provides modern facilities, including classrooms, a multipurpose hall, well-equipped laboratories, an ICT centre, and a library. The school is served by dedicated teaching and non-teaching staff members.</p>
               <p>Over the years, Way to Success Standard Schools has participated in academic, sporting, and extracurricular competitions at both local and state levels, recording impressive achievements. Guided by excellence, discipline, moral values, and innovation, the school continues to nurture intellectual growth, character development, and practical skills for meaningful contribution to society.</p>
             </article>
           </div>
-          <blockquote className="historyStatement">From 57 pupils in 2017 to a thriving institution on its permanent site, our story remains a testament to vision, sacrifice, resilience, and the pursuit of excellence.</blockquote>
+          <blockquote className="historyStatement">From our first pupils in 2017 to a thriving institution on its permanent site, our story remains a testament to vision, sacrifice, resilience, and the pursuit of excellence.</blockquote>
         </div>
+      </section>
+
+      <section className="section splitStory" aria-labelledby="philosophy-heading">
+        <div><p className="eyebrow">OUR PHILOSOPHY</p><h2 id="philosophy-heading">Our philosophy.</h2></div>
+        <div className="bodyCopy"><p>At Way to Success Standard Schools, we believe education is a transformative force that nurtures lifelong learners, critical thinkers, and responsible citizens. We are committed to providing a holistic learning environment where students develop intellectual curiosity, moral integrity, and social responsibility. Through innovative teaching methods, character-building programmes, and a strong partnership with families and the community, we prepare our students to excel academically and contribute meaningfully to society. Our philosophy is rooted in the belief that every child has unique potential, and it is our duty to nurture and guide them toward achieving excellence in all aspects of life.</p></div>
       </section>
 
       <section className="mottoBand"><p className="eyebrow light">OUR MOTTO</p><blockquote>{school.motto}</blockquote><p>It is the standard that guides our learning, relationships and everyday school life.</p></section>
@@ -71,6 +76,33 @@ export default function AboutPage() {
       <section className="section valuesSection">
         <div className="sectionHeading left"><p className="eyebrow">WHAT WE VALUE</p><h2>The habits behind good education.</h2><p>Our values shape the way learners are taught, supported and encouraged to grow.</p></div>
         <div className="valueRows">{values.map(([number, title, text]) => <article key={title}><span>{number}</span><div><h3>{title}</h3><p>{text}</p></div></article>)}</div>
+      </section>
+
+      <section className="section milestoneSection" aria-labelledby="proprietor-heading">
+        <div className="milestonePhoto aboutPortrait"><Image src={proprietorPhoto} alt="Yekeen Samad Tunde, Proprietor of Way to Success Standard Schools" fill sizes="(max-width: 1050px) 90vw, 45vw" /></div>
+        <div>
+          <p className="eyebrow">A MESSAGE FROM THE PROPRIETOR</p>
+          <h2 id="proprietor-heading">A message from the Proprietor</h2>
+          <ul className="milestoneList">
+            <li><strong>Gratitude</strong><span>We give thanks to Almighty Allah for how far the school has come since its establishment in 2017. A little beginning has been transformed into an institution recognised for excellence, discipline and quality education.</span></li>
+            <li><strong>Together</strong><span>“When you want to go fast, go alone; when you want to go far, go together.”</span></li>
+            <li><strong>Teachers</strong><span>Teachers are the heartbeat of a school; a school is only as strong as the people who teach within its walls.</span></li>
+            <li><strong>Pioneer SS3</strong><span>“You are not merely graduating; you are writing history. You are the first fruits of a vision that began in 2017.”</span></li>
+            <li><strong>Values</strong><span>Discipline, integrity, resilience, hard work, respect, moral excellence and the fear of Allah.</span></li>
+            <li><strong>Value</strong><span>“Education may not immediately make you rich, but it will make you valuable wherever you find yourself.”</span></li>
+            <li><strong>Focus</strong><span>“Remain focused. Remain disciplined. Remain prayerful.”</span></li>
+            <li><strong>Success</strong><span>“Success is not measured by how high you climb, but by how many lives you uplift while climbing.”</span></li>
+          </ul>
+          <div className="signature"><strong>Yekeen Samad Tunde</strong><span>Proprietor</span></div>
+        </div>
+      </section>
+
+      <section className="section anthemSection" aria-labelledby="anthem-heading">
+        <div className="sectionHeading left"><p className="eyebrow">SCHOOL ANTHEM</p><h2 id="anthem-heading">School anthem</h2></div>
+        <div className="anthemStanzas">
+          <p>Way to Success, Nigeria&apos;s most vibrant school.<br />We are pious, prayerful, progressive,<br />Attainment in all endeavours.<br />Forward ever, backward never.</p>
+          <p>For learning and creation,<br />Way to Success, I cherish.<br />There is only one way to success in the universe;<br />Another way to success is the counterfeit.<br />Way! Way!! Way!!!</p>
+        </div>
       </section>
 
       <section className="section milestoneSection">
