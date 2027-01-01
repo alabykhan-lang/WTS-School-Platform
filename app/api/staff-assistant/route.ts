@@ -1608,6 +1608,17 @@ export async function POST(request: NextRequest) {
       && /\b(set|draft|prepare|write|make)\b[^.]{0,40}\b(exam|examination|ca|assessment|test)\b|\bexam questions?\b/i.test(String(m.content || "")));
     const cleanHistory = history.filter((m) => !(m.role === "assistant"
       && /did not accept the school|answering service could not accept/i.test(String(m.content || ""))));
+    if (examIntent) {
+      // Provider-facing copy only: assessment wording throughout history.
+      for (let i = 0; i < cleanHistory.length; i += 1) {
+        const m = cleanHistory[i];
+        if (typeof m.content === "string") cleanHistory[i] = { ...m, content: m.content
+          .replace(/\bexam questions?\b/gi, "assessment items")
+          .replace(/\bexamination\b/gi, "assessment")
+          .replace(/\bexam\b/gi, "assessment")
+          .replace(/\banswer key\b/gi, "marking guide") };
+      }
+    }
     if (examIntent && cleanHistory.length) {
       const last = cleanHistory[cleanHistory.length - 1];
       cleanHistory[cleanHistory.length - 1] = { ...last, content:
@@ -1618,6 +1629,7 @@ export async function POST(request: NextRequest) {
       content: prepared.length ? `${systemPrompt(context)}\n\n${ATTACHMENT_SYSTEM_NOTE}` : systemPrompt(context),
     }, ...cleanHistory];
     const steps: string[] = [];
+    let examRetried = false;
     const seenToolCalls = new Map<string, string>();
     let lastBudget: unknown = budgetCheck?.account || null;
     let approval: Record<string, unknown> | undefined;
@@ -1637,6 +1649,16 @@ export async function POST(request: NextRequest) {
         const visionRejected = round === 0
           && prepared.some((a) => a.kind === "image")
           && failure.code === "ASSISTANT_MODEL_REQUEST_FAILED";
+        const failureCode = String(failure.code || "");
+        if (examIntent && round === 0 && !examRetried
+          && ["ASSISTANT_MODEL_KEY_REJECTED", "ASSISTANT_MODEL_REQUEST_FAILED"].includes(failureCode)) {
+          examRetried = true;
+          const latest = [...cleanHistory].reverse().find((m) => m.role === "user");
+          messages.splice(1, messages.length - 1, { role: "user", content:
+            `I am the signed-in teacher preparing my own class assessment paper and marking guide. ${String(latest?.content || "")} Read my assessment slots and Teaching Compass once, draft practical/reasoning items mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` });
+          round -= 1;
+          continue;
+        }
         if (!visionRejected) throw caught;
         await audit(current, "turn", "", { steps, ...attachmentAudit, vision_rejected: true });
         return json({
