@@ -103,7 +103,7 @@ test("Responses SSE parser prefers response.completed output and usage; failed m
   assert.equal(mc.isFailoverFailure(failed.failure), true);
 });
 
-test("askWithFailover sends stream:true + preset UA and fails over on 429/5xx/timeout, not on bad key", async () => {
+test("askWithFailover sends stream:true + preset UA and fails over on 429/5xx/timeout and rejected key", async () => {
   const seen = [];
   const primary = {
     key: "k-primary", url: "https://openminds.one/v1/responses", model: "gpt-6.1-sol",
@@ -135,7 +135,7 @@ test("askWithFailover sends stream:true + preset UA and fails over on 429/5xx/ti
   };
   const refused = await mc.askWithFailover(primary, () => ({ input: [] }), 30000, fetch401);
   assert.equal(refused.failure.code, "ASSISTANT_MODEL_KEY_REJECTED");
-  assert.equal(calls, 1, "bad key must not fail over");
+  assert.equal(calls, 2, "rejected key must try the backup");
 
   const unpaid = await mc.askWithFailover(primary, () => ({ input: [] }), 30000,
     async () => ({ ok: false, status: 402, text: async () => "" }));

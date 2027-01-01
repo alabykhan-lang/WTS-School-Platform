@@ -468,6 +468,7 @@ export function providerFailure(status: number, detail: string): ProviderFailure
 /** Fail over only on transient provider trouble, never on a bad key/model. */
 export function isFailoverFailure(failure: ProviderFailure): boolean {
   if (failure.code === "ASSISTANT_MODEL_QUOTA") return false;
+  if (failure.code === "ASSISTANT_MODEL_KEY_REJECTED") return true;
   return failure.status === 429
     || failure.status >= 500
     || failure.code === "ASSISTANT_MODEL_TIMEOUT"

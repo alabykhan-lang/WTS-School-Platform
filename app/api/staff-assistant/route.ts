@@ -1604,13 +1604,14 @@ export async function POST(request: NextRequest) {
       content: prepared.length ? `${systemPrompt(context)}\n\n${ATTACHMENT_SYSTEM_NOTE}` : systemPrompt(context),
     }, ...history];
     const steps: string[] = [];
+    const seenToolCalls = new Map<string, string>();
     let lastBudget: unknown = budgetCheck?.account || null;
     let approval: Record<string, unknown> | undefined;
     let document: Record<string, unknown> | undefined;
     const attachmentAudit = prepared.length
       ? { attachments: prepared.length, images: prepared.filter((a) => a.kind === "image").length }
       : {};
-    for (let round = 0; round < 6; round += 1) {
+    for (let round = 0; round < 10; round += 1) {
       let message: Awaited<ReturnType<typeof askModel>>;
       try {
         message = await askModel(messages, context, current);
@@ -1651,7 +1652,12 @@ export async function POST(request: NextRequest) {
         const name = String(fn.name || "");
         let args: Record<string, unknown> = {};
         try { args = JSON.parse(String(fn.arguments || "{}")); } catch { args = {}; }
-        const outcome = await runTool(current, context, name, args);
+        const callKey = `${name}:${JSON.stringify(args)}`;
+        const cached = seenToolCalls.get(callKey);
+        const outcome = cached
+          ? { content: JSON.stringify({ ok: true, note: "Already read in this turn - use the earlier result, do not call again.", result: JSON.parse(cached) }) }
+          : await runTool(current, context, name, args);
+        if (!cached) seenToolCalls.set(callKey, outcome.content);
         steps.push(name);
         if (outcome.approval) approval = outcome.approval;
         if (outcome.document) document = outcome.document;
