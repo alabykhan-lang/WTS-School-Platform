@@ -309,3 +309,10 @@ test("Gemini non-streaming accepts image parts and JSON tool calls", async () =>
   });
   assert.deepEqual(answer.turn.calls[0].extra, extra_content);
 });
+
+test("provider rejection: genuine key not masked, content request distinct", () => {
+  assert.equal(mc.providerFailure(403, "API key invalid").code, "ASSISTANT_MODEL_KEY_REJECTED");
+  assert.match(mc.providerFailure(403, "API key invalid").detail, /check the assistant connection/);
+  assert.equal(mc.providerFailure(403, "content policy blocked").code, "ASSISTANT_MODEL_REQUEST_REJECTED");
+  assert.doesNotMatch(mc.providerFailure(403, "content policy blocked").detail, /connection|sign-in/);
+});

@@ -64,7 +64,7 @@ async function shareSchoolModel(input: { model: string; label?: string; url?: st
 
 
 const ERRORS: Record<string, string> = {
-  ASSISTANT_MODEL_KEY_REJECTED: "The answering service could not accept that request. Please try again; if it keeps happening, ask the administrator to check the connection.",
+  ASSISTANT_MODEL_KEY_REJECTED: "The answering service rejected the school connection. Ask the administrator to check the connection.",
   ASSISTANT_MODEL_NOT_FOUND: "The chosen model was not found. Please tell the administrator.",
   ASSISTANT_MODEL_UNAVAILABLE: "The school does not have access to this model. Please tell the administrator.",
   ASSISTANT_MODEL_RATE_LIMITED: "The provider is limiting requests. Wait a moment and try again.",

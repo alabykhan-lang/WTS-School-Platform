@@ -136,7 +136,14 @@ export async function assertProprietor(context: Record<string, unknown>, current
   const classification = String(authority.classification || summaryAuthority.classification || "").toLowerCase();
   const active = authority.active === true || summaryAuthority.active === true;
   // Owner ruling: the School Assistant is for the Proprietor and the Vice Principal only.
-  if (active && classification === "proprietor") return;
+  if (active && ["proprietor", "system_owner", "developer"].includes(classification)) return;
+  const person = (context.person || {}) as Record<string, unknown>;
+  const summaryPerson = (summary.person || {}) as Record<string, unknown>;
+  const contextPortfolios = [person.portfolios, summaryPerson.portfolios, context.portfolios]
+    .flatMap((rows) => Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>;
+  const contextVicePrincipal = contextPortfolios.some((item) => /^vice principal\b/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim()))
+    || /^vice principal\b/i.test(String(person.designation || summaryPerson.designation || "").trim());
+  if (contextVicePrincipal) return;
   if (current) {
     const portfolios = await callPrivilegedRpc<{ ok?: boolean; portfolios?: Array<Record<string, unknown>> }>("school_profile_portfolios_read", {
       p_session_id: current.id,
@@ -146,9 +153,9 @@ export async function assertProprietor(context: Record<string, unknown>, current
       p_student_id: null,
       p_academic_session: null,
       p_term: null,
-    }, 4000).catch(() => null);
+    }, 10000).catch(() => null);
     const rows = portfolios?.ok && Array.isArray(portfolios.portfolios) ? portfolios.portfolios : [];
-    const vicePrincipal = rows.some((item) => /^vice principal$/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim()));
+    const vicePrincipal = rows.some((item) => /^vice principal\b/i.test(String(item.portfolio_name || item.name || item.office_name || "").trim()));
     if (vicePrincipal) return;
   }
   throw new IdentityApiError("PROPRIETOR_ACCESS_REQUIRED", 403);

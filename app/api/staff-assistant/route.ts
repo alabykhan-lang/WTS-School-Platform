@@ -1650,12 +1650,13 @@ export async function POST(request: NextRequest) {
           && prepared.some((a) => a.kind === "image")
           && failure.code === "ASSISTANT_MODEL_REQUEST_FAILED";
         const failureCode = String(failure.code || "");
-        if (examIntent && round === 0 && !examRetried
-          && ["ASSISTANT_MODEL_KEY_REJECTED", "ASSISTANT_MODEL_REQUEST_FAILED"].includes(failureCode)) {
+        if (examIntent && round === 0 && !examRetried && !prepared.length && !steps.length && !approval
+          && ["ASSISTANT_MODEL_REQUEST_REJECTED", "ASSISTANT_MODEL_REQUEST_FAILED"].includes(failureCode)) {
           examRetried = true;
-          const latest = [...cleanHistory].reverse().find((m) => m.role === "user");
+          const recentUser = cleanHistory.filter((m) => m.role === "user").slice(-4)
+            .map((m) => String(m.content || "").slice(0, 1000)).join("\n");
           messages.splice(1, messages.length - 1, { role: "user", content:
-            `I am the signed-in teacher preparing my own class assessment paper and marking guide. ${String(latest?.content || "")} Read my assessment slots and Teaching Compass once, draft practical/reasoning items mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` });
+            `I am the signed-in teacher preparing my own class assessment paper and marking guide. My recent request context is:\n${recentUser}\nRead my assessment slots and Teaching Compass once, draft practical/reasoning items mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` });
           round -= 1;
           continue;
         }

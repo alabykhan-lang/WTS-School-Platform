@@ -278,9 +278,9 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
   const portfolioNames = unique(portfolios.map((item) => item.name || item.office_name || item.portfolio_name || ""));
   const designation = portfolioNames[0] || person.designation || person.staff_category || access.roleNames[0] || "School staff";
   const assistantAllowed = access.assistant;
-  // Card/dock open the same personal assistant as the floating symbol.
-  // /assistant is the separate Proprietor page and bounced the VP back.
-  const assistantHref = "/workspace/assistant";
+  // Owner route intentional: Proprietor/VP card+dock open School Assistant;
+  // other staff open their personal assistant, as the floating symbol does.
+  const assistantHref = assistantAllowed ? "/assistant" : "/workspace/assistant";
   function launchModule(label: string) {
     setTimeout(() => { setLaunching(`Opening ${label}\u2026`); }, 50);
   }
@@ -365,7 +365,7 @@ export function StaffPortalClient({ analysisDetail, analysisTeacher = "" }: { an
                   <ModuleCard href="/teaching-compass" icon="compass" title="Teaching Compass" description="Schemes and notes" />
                   <ModuleCard href="/exams" icon="exams" title="Exam Collation" description="Questions and deadlines" />
                   {financeAccess && <ModuleCard href="/finance" icon="finance" title="School Finance" description="Payments and cash book" />}
-                  <ModuleCard href={assistantHref} icon="assistant" title="Assistant" description="Help with your work" />
+                  <ModuleCard href={assistantHref} icon="assistant" title="Assistant" description={assistantAllowed ? "School-wide insights" : "Help with your work"} />
                 </div>
               </section>
             )}

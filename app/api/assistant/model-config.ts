@@ -429,7 +429,8 @@ export type ProviderFailure = { ok: false; status: number; code: string; detail:
 
 export function serviceMessage(code: string): string {
   switch (code) {
-    case "ASSISTANT_MODEL_KEY_REJECTED": return "The answering service could not accept that request. Please try again; if it keeps happening, ask the administrator to check the connection.";
+    case "ASSISTANT_MODEL_KEY_REJECTED": return "The answering service rejected the school connection. Please tell management to check the assistant connection.";
+    case "ASSISTANT_MODEL_REQUEST_REJECTED": return "The answering service could not accept that request. Please try again.";
     case "ASSISTANT_MODEL_QUOTA": return "The answering service needs more credit. Changing staff allowances will not add credit.";
     case "ASSISTANT_MODEL_TIMEOUT": return "The reply took too long. Please try again.";
     case "ASSISTANT_MODEL_RATE_LIMITED":
@@ -445,13 +446,18 @@ export function providerFailure(status: number, detail: string): ProviderFailure
   const channelMissing = /no available channel|no channel for model|model not available|not available for/i.test(detail);
   const outOfCredit = status === 402 || (status !== 429 && /balance|credit|pre-consume|insufficient (funds?|balance)|billing|payment required/i.test(detail))
     || ([401, 402, 403].includes(status) && /quota|credit|balance/i.test(detail));
-  const badKey = status === 400 && /api[_ ]key|invalid key|unauthori[sz]ed|authentication/i.test(detail);
+  const badKey = [400,401,403].includes(status) && /api[_ ]?key|invalid key|unauthori[sz]ed|authentication|permission denied|forbidden/i.test(detail);
+  const requestRejected = [400,403,422].includes(status) && /content|policy|safety|blocked|prohibited|refus|moderation/i.test(detail);
   const code = outOfCredit
     ? "ASSISTANT_MODEL_QUOTA"
     : channelMissing
       ? "ASSISTANT_MODEL_UNAVAILABLE"
-      : status === 401 || status === 403 || badKey
-        ? "ASSISTANT_MODEL_KEY_REJECTED"
+      : requestRejected
+        ? "ASSISTANT_MODEL_REQUEST_REJECTED"
+        : status === 401 || badKey
+          ? "ASSISTANT_MODEL_KEY_REJECTED"
+          : status === 403
+            ? "ASSISTANT_MODEL_REQUEST_REJECTED"
         : status === 404
           ? "ASSISTANT_MODEL_NOT_FOUND"
           : status === 429
