@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { checkOrigin, examFail, examJson, examRpc, examSession } from "../_lib";
+import { checkOrigin, examFail, examJson, examRpc, examSession, storageRequest, BUCKET } from "../_lib";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +15,23 @@ export async function POST(request: NextRequest) {
       p_action: body.action,
       p_payload: body.payload || {},
     });
+    if (body.action.toLowerCase() === "delete" && result?.ok) {
+      // DB row is already gone; storage removal is best-effort and must never fail the response.
+      const paths = Array.isArray(result.file_paths)
+        ? result.file_paths.filter((path): path is string => typeof path === "string" && path.trim().length > 0)
+        : [];
+      let removed = 0;
+      for (const path of paths) {
+        try {
+          const response = await storageRequest(`object/${BUCKET}/${encodeURI(path)}`, {
+            method: "DELETE",
+            signal: AbortSignal.timeout(12000),
+          });
+          if (response.ok) removed += 1;
+        } catch { /* best-effort: orphaned object noted, DB delete already committed */ }
+      }
+      return examJson({ ...result, storage_cleanup: { attempted: paths.length, removed } }, 200, session);
+    }
     return examJson(result, 200, session);
   } catch {
     return examFail("EXAM_SERVICE_UNAVAILABLE", 503, {}, session);

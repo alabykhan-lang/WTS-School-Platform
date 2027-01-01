@@ -1,6 +1,8 @@
 import { callPrivilegedRpc, isSameOrigin, noStoreHeaders, storageRequest } from "../identity/_lib";
 import { workspaceSessionCookie, workspaceSessionFromRequest } from "../workspace-session/_lib";
 
+export { storageRequest };
+
 export type ExamSession = { id: string; secret: string };
 
 export const noStore = noStoreHeaders();

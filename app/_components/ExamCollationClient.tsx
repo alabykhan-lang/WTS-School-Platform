@@ -135,6 +135,7 @@ function actionLabel(action: string) {
   if (action === "upload") return "Uploaded";
   if (action === "deadline_set") return "Deadline set";
   if (action === "downloads") return "Downloaded";
+  if (action === "delete") return "Deleted by management";
   return action.replace(/_/g, " ");
 }
 function errorText(code?: string) {
@@ -151,6 +152,8 @@ function errorText(code?: string) {
     FILE_STORAGE_UNAVAILABLE: "The file could not be stored. Tap Retry — your selection is still here.",
     SUBMIT_FAILED: "The submission could not be saved. Tap Retry — your selection is still here.",
     NOTE_REQUIRED: "Write a note explaining what needs correcting.",
+    SUBMISSION_NOT_FOUND: "That submission no longer exists. Refresh the dashboard.",
+    INVALID_SUBMISSION: "That submission could not be identified. Refresh the dashboard and try again.",
     INVALID_DATE: "Choose a valid deadline date.",
     EXTRACTION_FAILED: "The collated documents could not be built. Try again.",
     EXAM_SERVICE_UNAVAILABLE: "The Examination Collation service is temporarily unavailable. Try again shortly.",
@@ -555,6 +558,26 @@ export function ExamCollationClient() {
       if (!result?.ok) { setVetError(errorText(result?.code)); return; }
       setVet(null); setVetNote(""); setDetail(null);
       notify(kind === "vetted" ? "Approved (vetted)." : kind === "returned" ? "Returned to the teacher with your reason." : "Unlocked for replacement.");
+      await loadDashboard();
+      if (me) await loadMe();
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === "STAFF_SESSION_REQUIRED") setSessionRequired(true); else setVetError(errorText(code));
+    } finally { setVetBusy(""); }
+  }
+
+  async function deleteSubmission() {
+    if (!vet || vetBusy) return;
+    setVetError("");
+    if (!vetNote.trim()) { setVetError("Write the reason for deleting this submission."); return; }
+    const label = `${vet.row.class_label} · ${vet.row.subject_name} — ${vet.category}`;
+    if (!window.confirm(`Delete the ${label} submission by ${vet.cell.teacher_name}? This cannot be undone.`)) return;
+    setVetBusy("delete");
+    try {
+      const result = await manageAction("delete", { submission_id: vet.cell.submission_id, note: vetNote.trim() });
+      if (!result?.ok) { setVetError(errorText(result?.code)); return; }
+      setVet(null); setVetNote(""); setDetail(null);
+      notify("Submission deleted.");
       await loadDashboard();
       if (me) await loadMe();
     } catch (error) {
@@ -1558,6 +1581,9 @@ export function ExamCollationClient() {
                 {vetError && <div className="ex-error" role="alert">{vetError}</div>}
               </div>
               <div className="sp-sheet-actions">
+                {actor?.is_management && (
+                  <button type="button" className="sp-btn sp-btn-danger" disabled={Boolean(vetBusy)} onClick={() => void deleteSubmission()}><AlertCircle size={14} aria-hidden /> {vetBusy === "delete" ? "Deleting…" : "Delete submission"}</button>
+                )}
                 <button type="button" className="sp-btn sp-btn-ghost" disabled={Boolean(vetBusy)} onClick={() => { setVet(null); setDetail(null); }}>Cancel</button>
                 <button type="button" className="sp-btn sp-btn-ghost" disabled={Boolean(vetBusy)} onClick={() => void vetAction("unlock")}><Lock size={14} aria-hidden /> Unlock</button>
                 <button type="button" className="sp-btn sp-btn-danger" disabled={Boolean(vetBusy)} onClick={() => void vetAction("returned")}><AlertCircle size={14} aria-hidden /> {vetBusy === "returned" ? "Returning…" : "Return with reason"}</button>
