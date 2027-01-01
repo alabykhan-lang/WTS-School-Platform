@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import htmlToDocx from "html-to-docx";
-import { classLabel, getExamFile, LEVEL_ORDER, LEVEL_TITLE, levelGroup } from "../_lib";
+import { classLabel, getExamFile, isPrimaryLevel, LEVEL_ORDER, LEVEL_TITLE, levelGroup } from "../_lib";
 
 export type ExamDeadline = { category: string; deadline_at: string | null };
 export type ExamSubject = { class_key: string; class_label: string; subject_index: number; subject_name: string; teacher_name: string | null };
@@ -68,7 +68,7 @@ export function buildModel(data: ExamData) {
     level,
     title: LEVEL_TITLE[level],
     CA: {
-      applicable: level !== "Primary",
+      applicable: !isPrimaryLevel(level),
       subjects: subjects.filter((s) => levelGroup(s.class_key) === level).length,
       submissions: submissions.filter((s) => levelGroup(s.class_key) === level && (s.category === "CA1" || s.category === "CA2")).length,
       missing: missing.filter((m) => levelGroup(m.class_key) === level && (m.category === "CA1" || m.category === "CA2")).length,
@@ -130,7 +130,7 @@ async function contentHtml(sub: ExamSubmission) {
 async function documentHtml(data: ExamData, level: string, categoryGroup: "CA" | "Exam") {
   const model = buildModel(data);
   const subjects = model.subjects.filter((s) => levelGroup(s.class_key) === level);
-  const cats = level === "Primary" ? ["Exam"] : categoryGroup === "CA" ? ["CA1", "CA2"] : ["Exam"];
+  const cats = isPrimaryLevel(level) ? ["Exam"] : categoryGroup === "CA" ? ["CA1", "CA2"] : ["Exam"];
   const title = `${LEVEL_TITLE[level]} \u2014 ${cats.length > 1 ? "Continuous Assessment (CA1 & CA2)" : "Examination"}`;
   const bySubject = new Map<string, ExamSubject>();
   for (const subject of subjects) bySubject.set(`${subject.class_key}:${subject.subject_index}`, subject);
@@ -185,8 +185,8 @@ export async function buildCollationZip(data: ExamData) {
   const included: string[] = [];
   for (const level of LEVEL_ORDER) {
     for (const catGroup of ["CA", "Exam"] as const) {
-      // Primary CA documents are removed: Primary submits Exam questions only.
-      if (level === "Primary" && catGroup === "CA") continue;
+      // Primary classes are per class like secondary, Exam only: no CA document per primary class.
+      if (isPrimaryLevel(level) && catGroup === "CA") continue;
       const buffer = await buildDocxBuffer(data, level, catGroup);
       const fileName = `${level}-${catGroup}.docx`;
       zip.file(fileName, buffer);

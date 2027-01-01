@@ -86,20 +86,38 @@ export function isSecondaryClass(classKey: string) {
   return /^(jss|ss)/i.test(String(classKey || ""));
 }
 
+// Collation grouping is per class for Creche to Primary 5 too, like secondary:
+// each primary class gets its own Exam document/selection, never one Primary bundle.
+export const PRIMARY_LEVELS = ["Creche", "KG1", "KG2", "Nursery1", "Nursery2", "Primary1", "Primary2", "Primary3", "Primary4", "Primary5"];
+export function isPrimaryLevel(level: string) {
+  return PRIMARY_LEVELS.includes(level);
+}
 export function levelGroup(classKey: string) {
   const key = String(classKey || "").toLowerCase();
+  if (key.startsWith("creche")) return "Creche";
+  if (key.startsWith("kg1")) return "KG1";
+  if (key.startsWith("kg2")) return "KG2";
+  if (key.startsWith("nursery1")) return "Nursery1";
+  if (key.startsWith("nursery2")) return "Nursery2";
+  if (key.startsWith("primary1")) return "Primary1";
+  if (key.startsWith("primary2")) return "Primary2";
+  if (key.startsWith("primary3")) return "Primary3";
+  if (key.startsWith("primary4")) return "Primary4";
+  if (key.startsWith("primary5")) return "Primary5";
   if (key.startsWith("jss1")) return "JSS1";
   if (key.startsWith("jss2")) return "JSS2";
   if (key.startsWith("jss3")) return "JSS3";
   if (key.startsWith("ss1")) return "SS1";
   if (key.startsWith("ss2")) return "SS2";
   if (key.startsWith("ss3")) return "SS3";
-  return "Primary";
+  return "Primary1";
 }
 
-export const LEVEL_ORDER = ["Primary", "JSS1", "JSS2", "JSS3", "SS1", "SS2", "SS3"];
+export const LEVEL_ORDER = [...PRIMARY_LEVELS, "JSS1", "JSS2", "JSS3", "SS1", "SS2", "SS3"];
 export const LEVEL_TITLE: Record<string, string> = {
-  Primary: "Primary (Creche to Primary 5)", JSS1: "JSS 1", JSS2: "JSS 2", JSS3: "JSS 3",
+  Creche: "Creche", KG1: "KG 1", KG2: "KG 2", Nursery1: "Nursery 1", Nursery2: "Nursery 2",
+  Primary1: "Primary 1", Primary2: "Primary 2", Primary3: "Primary 3", Primary4: "Primary 4", Primary5: "Primary 5",
+  JSS1: "JSS 1", JSS2: "JSS 2", JSS3: "JSS 3",
   SS1: "SS 1", SS2: "SS 2", SS3: "SS 3",
 };
 

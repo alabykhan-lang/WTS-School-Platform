@@ -65,9 +65,14 @@ assert.match(home, /<StaffAvatar name=\{fullName\} photoUrl=\{person\.photo_url\
 assert.match(home, /<StaffProfileDialog/);
 assert.match(client, /<StaffAvatar name=\{actor\?\.full_name\} photoUrl=\{actor\?\.photo_url\}/);
 
-// Extraction: Primary has no CA document.
+// Extraction: Primary classes are per class like secondary, Exam only, no CA document.
+const lib = await read("app/api/exams/_lib.ts");
 assert.match(extract, /export function categoriesForClass/);
-assert.match(extract, /if \(level === "Primary" && catGroup === "CA"\) continue;/);
+assert.match(extract, /if \(isPrimaryLevel\(level\) && catGroup === "CA"\) continue;/);
+assert.match(lib, /PRIMARY_LEVELS = \["Creche", "KG1", "KG2", "Nursery1", "Nursery2", "Primary1", "Primary2", "Primary3", "Primary4", "Primary5"\]/);
+assert.match(lib, /LEVEL_ORDER = \[\.\.\.PRIMARY_LEVELS, "JSS1", "JSS2", "JSS3", "SS1", "SS2", "SS3"\]/);
+assert.doesNotMatch(lib, /return "Primary";/);
+assert.match(client, /one Exam document per class/);
 
 // /exams is a protected portal route (no public site header or footer on the Vercel host).
 assert.match(middleware, /pathname === "\/exams"/);

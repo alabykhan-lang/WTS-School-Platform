@@ -1228,7 +1228,7 @@ export function ExamCollationClient() {
                 <div className="ex-section-head">
                   <div>
                     <h2>Extraction — grouped Word documents</h2>
-                    <p>Primary (Creche to Primary 5) Exam, then JSS 1–3 and SS 1–3 with CA and Exam. Cover page, index of subjects + teachers, and each subject in its own section. Primary has no CA document.</p>
+                    <p>Creche, KG 1–2, Nursery 1–2 and Primary 1–5 each have their own Exam document, like secondary. JSS 1–3 and SS 1–3 have CA and Exam. Raw questions under subject headings only. Primary classes have no CA document.</p>
                   </div>
                   <button type="button" className="ex-btn ex-btn-ghost ex-btn-small" onClick={() => void loadPreview()}><RefreshCw size={14} aria-hidden /> Refresh warnings</button>
                 </div>
@@ -1277,7 +1277,7 @@ export function ExamCollationClient() {
                     </div>
                     <div className="ex-card">
                       <div className="ex-section-head" style={{ marginBottom: 8 }}>
-                        <div><h2 style={{ fontSize: 16 }}>Grouped Word documents ({previewGroupCount} files)</h2><p>{preview.academic_session} · {preview.term}. Primary (Creche–Primary 5) Exam only; JSS 1–SS 3 CA and Exam. Each document contains its own cover, index and subject sections.</p></div>
+                        <div><h2 style={{ fontSize: 16 }}>Grouped Word documents ({previewGroupCount} files)</h2><p>{preview.academic_session} · {preview.term}. Creche to Primary 5: one Exam document per class. JSS 1–SS 3: CA and Exam per class. Raw questions under subject headings only.</p></div>
                       </div>
                       <div className="ex-group-grid">
                         {Object.keys(preview.warnings.groups || {}).map((levelKey) => {
@@ -1308,7 +1308,7 @@ export function ExamCollationClient() {
                                 <summary>{group.title}<span>{group.CA.submissions + group.Exam.submissions} submitted</span></summary>
                                 {caApplicable
                                   ? <p><strong>CA (CA1 &amp; CA2):</strong> {group.CA.submissions} submitted · {group.CA.missing} missing · {group.CA.pdf} PDF-only · {group.CA.late} late</p>
-                                  : <p><strong>CA:</strong> not applicable — Primary submits Exam questions only.</p>}
+                                  : <p><strong>CA:</strong> not applicable — this class submits Exam questions only.</p>}
                                 <p><strong>Exam:</strong> {group.Exam.submissions} submitted · {group.Exam.missing} missing · {group.Exam.pdf} PDF-only · {group.Exam.late} late</p>
                               </details>
                               <div className="ex-group-actions">
