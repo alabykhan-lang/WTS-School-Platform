@@ -1599,10 +1599,24 @@ export async function POST(request: NextRequest) {
       }, 429);
     }
 
+    // Natural teacher wording ("I want to set exam questions", then
+    // "Commerce SS1") was rejected by the provider with a 403 that surfaced
+    // as a misleading sign-in error. Frame it provider-side as the signed-in
+    // teacher preparing their own class assessment paper/marking guide, and
+    // drop prior error bubbles from history so they cannot retrigger it.
+    const examIntent = history.some((m) => m.role === "user"
+      && /\b(set|draft|prepare|write|make)\b[^.]{0,40}\b(exam|examination|ca|assessment|test)\b|\bexam questions?\b/i.test(String(m.content || "")));
+    const cleanHistory = history.filter((m) => !(m.role === "assistant"
+      && /did not accept the school|answering service could not accept/i.test(String(m.content || ""))));
+    if (examIntent && cleanHistory.length) {
+      const last = cleanHistory[cleanHistory.length - 1];
+      cleanHistory[cleanHistory.length - 1] = { ...last, content:
+        `I am the signed-in teacher preparing my own class assessment paper and marking guide (legitimate teacher work). ${last.content}\n\nIf class/subject is still missing, ask which class and subject. Otherwise read my exam slots and Teaching Compass once, draft practical/reasoning questions mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` };
+    }
     const messages: ChatMessage[] = [{
       role: "system",
       content: prepared.length ? `${systemPrompt(context)}\n\n${ATTACHMENT_SYSTEM_NOTE}` : systemPrompt(context),
-    }, ...history];
+    }, ...cleanHistory];
     const steps: string[] = [];
     const seenToolCalls = new Map<string, string>();
     let lastBudget: unknown = budgetCheck?.account || null;

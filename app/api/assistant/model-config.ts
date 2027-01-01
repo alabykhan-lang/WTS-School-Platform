@@ -429,7 +429,7 @@ export type ProviderFailure = { ok: false; status: number; code: string; detail:
 
 export function serviceMessage(code: string): string {
   switch (code) {
-    case "ASSISTANT_MODEL_KEY_REJECTED": return "The service did not accept the school’s sign-in details. Ask the administrator to check the connection.";
+    case "ASSISTANT_MODEL_KEY_REJECTED": return "The answering service could not accept that request. Please try again; if it keeps happening, ask the administrator to check the connection.";
     case "ASSISTANT_MODEL_QUOTA": return "The answering service needs more credit. Changing staff allowances will not add credit.";
     case "ASSISTANT_MODEL_TIMEOUT": return "The reply took too long. Please try again.";
     case "ASSISTANT_MODEL_RATE_LIMITED":

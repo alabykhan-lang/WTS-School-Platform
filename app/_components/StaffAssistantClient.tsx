@@ -111,7 +111,7 @@ function friendly(code?: string) {
     ASSISTANT_MODEL_GATEWAY_NOT_CONFIGURED: "The school has not connected the assistant yet. Please tell management.",
     ASSISTANT_MODEL_QUOTA: "The service that answers questions needs more credit. Please tell management. This is separate from your daily limit.",
     ASSISTANT_MODEL_RATE_LIMITED: "Too many questions at once. Please wait a minute and try again.",
-    ASSISTANT_MODEL_KEY_REJECTED: "The service did not accept the school’s sign-in details. Please tell management.",
+    ASSISTANT_MODEL_KEY_REJECTED: "The answering service could not accept that request. Please try again; if it keeps happening, tell management.",
     ASSISTANT_MODEL_TIMEOUT: "The answer took too long. Try asking one shorter question.",
     ASSISTANT_MODEL_UNREACHABLE: "The school could not reach the answering service. Please try again later.",
     ASSISTANT_MODEL_BUSY: "The answering service is busy. Please try again shortly.",
@@ -241,6 +241,7 @@ export function StaffAssistantClient({
   const messages = active?.messages ?? [];
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const sendingRef = useRef(false);
   const [section, setSection] = useState("");
   const [target, setTarget] = useState("");
   const [configError, setConfigError] = useState("");
@@ -340,7 +341,8 @@ export function StaffAssistantClient({
 
   async function send(text: string) {
     const trimmed = text.trim() || (attachments.length ? "Please look at the attached file(s)." : "");
-    if (!trimmed || locked || !active) return;
+    if (!trimmed || locked || !active || sendingRef.current) return;
+    sendingRef.current = true;
     const currentAttachments = attachments;
     const next: Message[] = [...messages, { role: "user", content: trimmed, attachments: currentAttachments }];
     chats.update(chats.activeId, next);
@@ -364,7 +366,7 @@ export function StaffAssistantClient({
         payload = await response.json().catch(() => ({ ok: false }));
       } else payload = (await post({ messages: history })).payload;
     } catch { payload = { ok: false }; }
-    setBusy(false);
+    setBusy(false); sendingRef.current = false;
     if (context && (payload.usage || payload.budget)) {
       setContext({
         ...context,
@@ -642,7 +644,7 @@ export function StaffAssistantClient({
                 void pickFiles(files).finally(() => setPreparing(false));
               }} />
               <button type="button" disabled={locked} className="assistant-attach-button" aria-label="Attach images or files" onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
-              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} />
+              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(input); } }} />
               <button type="submit" disabled={locked || (!input.trim() && !attachments.length)} aria-label="Send message">Send</button>
             </div>
           </form>
@@ -778,7 +780,7 @@ export function StaffAssistantClient({
           <textarea id="sa-input" value={input} rows={2} maxLength={4000}
             placeholder="Ask anything, or about your classes, scores, finance or exam drafts…"
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(input); } }} />
           <button type="submit" className="sa-btn" disabled={busy || !input.trim()}>Send</button>
         </form>
       )}
