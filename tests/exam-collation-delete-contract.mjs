@@ -5,6 +5,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const sql = await read("supabase/migrations/20270101120000_exam_collation_manage_delete.sql");
 const route = await read("app/api/exams/manage/route.ts");
 const client = await read("app/_components/ExamCollationClient.tsx");
+const extract = await read("app/api/exams/_lib/extract.ts");
 
 // Migration: recreates the manage RPC with all existing actions plus management-only delete.
 const fnStart = sql.indexOf("create or replace function public.exam_collation_manage(");
@@ -57,4 +58,12 @@ assert.match(client, /if \(action === "delete"\) return "Deleted by management";
 assert.match(client, /SUBMISSION_NOT_FOUND:/);
 assert.match(client, /NOTE_REQUIRED:/);
 
+
+// Raw questions only in Word docs: no summary/index/status/teacher/time/version.
+for (const banned of ["Summary:", "Index of subjects", "No teacher allocated", "Not submitted", "Teacher:", "Submitted:", "Version "]) {
+  assert.ok(!extract.includes(banned), );
+}
+assert.match(extract, /No questions submitted yet\./);
+assert.match(client, /Reject \(return with reason\)/);
+assert.match(client, /vetAction\("returned"\)/);
 console.log("exam-collation delete contract: ok");

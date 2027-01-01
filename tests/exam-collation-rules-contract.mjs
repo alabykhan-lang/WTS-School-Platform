@@ -42,7 +42,7 @@ assert.match(sql, /coalesce\(a\.detail ->> 'note', ''\)/);
 // Client: Primary copy, status-only wording for teachers, management-only contents, reject with reason.
 assert.match(client, /Exam questions only\./);
 assert.match(client, /Question contents open for management only/);
-assert.match(client, /Return with reason/);
+assert.match(client, /Reject \(return with reason\)/);
 assert.match(client, /Approve \(Vet\)/);
 assert.match(client, /className="ex-progress"/);
 assert.match(client, /Submitted successfully/);

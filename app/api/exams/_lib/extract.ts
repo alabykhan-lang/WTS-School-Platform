@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import htmlToDocx from "html-to-docx";
-import { classLabel, formatLagosDateTime, getExamFile, LEVEL_ORDER, LEVEL_TITLE, levelGroup } from "../_lib";
+import { classLabel, getExamFile, LEVEL_ORDER, LEVEL_TITLE, levelGroup } from "../_lib";
 
 export type ExamDeadline = { category: string; deadline_at: string | null };
 export type ExamSubject = { class_key: string; class_label: string; subject_index: number; subject_name: string; teacher_name: string | null };
@@ -112,16 +112,10 @@ function textHtml(text: string) {
   return text.split(/\r?\n/).map((line) => `<p>${line.trim() ? escapeHtml(line) : "&nbsp;"}</p>`).join("");
 }
 
-function formatLabel(sub: ExamSubmission) {
-  if (sub.input_method === "pdf") return "PDF — print separately";
-  if (sub.input_method === "docx") return "Word (.docx)";
-  return "Typed text";
-}
-
 async function contentHtml(sub: ExamSubmission) {
   if (sub.input_method === "text") return textHtml(sub.text_content || "");
   if (sub.input_method === "pdf") {
-    return `<p><strong>PDF — print separately:</strong> ${escapeHtml(sub.file_name || "PDF file")}</p><p>Teacher: ${escapeHtml(sub.teacher_name)} · Submitted: ${escapeHtml(formatLagosDateTime(sub.submitted_at))}</p>`;
+    return `<p><strong>PDF — print separately:</strong> ${escapeHtml(sub.file_name || "PDF file")}</p>`;
   }
   if (!sub.file_path) return `<p><em>Word file path missing — print separately.</em></p>`;
   try {
@@ -133,69 +127,32 @@ async function contentHtml(sub: ExamSubmission) {
   }
 }
 
-function indexCell(subject: ExamSubject, category: string, subMap: Map<string, ExamSubmission>) {
-  const sub = subMap.get(keyOf(subject.class_key, subject.subject_index, category));
-  if (!subject.teacher_name) return "No teacher allocated";
-  if (!sub) return "Not submitted";
-  const notes = [formatLabel(sub)];
-  if (sub.late) notes.push("late");
-  if (sub.vetting_status === "vetted") notes.push("vetted");
-  if (sub.vetting_status === "returned") notes.push("returned");
-  return notes.join(" · ");
-}
-
 async function documentHtml(data: ExamData, level: string, categoryGroup: "CA" | "Exam") {
   const model = buildModel(data);
   const subjects = model.subjects.filter((s) => levelGroup(s.class_key) === level);
   const cats = level === "Primary" ? ["Exam"] : categoryGroup === "CA" ? ["CA1", "CA2"] : ["Exam"];
-  const groupSubs = model.submissions.filter((s) => levelGroup(s.class_key) === level && cats.includes(s.category));
-  const groupMissing = model.missing.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
-  const groupPdf = model.pdfOnly.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
-  const groupLate = model.late.filter((m) => levelGroup(m.class_key) === level && cats.includes(m.category));
-  const title = `${LEVEL_TITLE[level]} — ${cats.length > 1 ? "Continuous Assessment (CA1 & CA2)" : "Examination"}`;
-  const generated = formatLagosDateTime(new Date().toISOString());
-  const headerCells = ["Class", "Subject", "Teacher", ...cats].map((label) => `<th>${escapeHtml(label)}</th>`).join("");
-  const indexRows = subjects.map((subject) => `<tr>
-    <td>${escapeHtml(subject.class_label)}</td>
-    <td>${escapeHtml(subject.subject_name)}</td>
-    <td>${escapeHtml(subject.teacher_name || "No teacher allocated")}</td>
-    ${cats.map((cat) => `<td>${escapeHtml(indexCell(subject, cat, model.subMap))}</td>`).join("")}
-  </tr>`).join("");
-
+  const title = `${LEVEL_TITLE[level]} \u2014 ${cats.length > 1 ? "Continuous Assessment (CA1 & CA2)" : "Examination"}`;
   const bySubject = new Map<string, ExamSubject>();
   for (const subject of subjects) bySubject.set(`${subject.class_key}:${subject.subject_index}`, subject);
-  const submittedKeys = new Set(groupSubs.map((s) => `${s.class_key}:${s.subject_index}`));
   const sections: string[] = [];
-  for (const [k, subject] of bySubject) {
-    if (!submittedKeys.has(k)) continue;
+  for (const subject of bySubject.values()) {
     const parts: string[] = [];
     for (const cat of cats) {
       const sub = model.subMap.get(keyOf(subject.class_key, subject.subject_index, cat));
-      if (!sub) {
-        parts.push(`<h3>${escapeHtml(cat)} — Not submitted</h3><p><em>Still outstanding for this subject.</em></p>`);
-        continue;
-      }
-      const meta = `Teacher: ${escapeHtml(sub.teacher_name)} · Submitted: ${escapeHtml(formatLagosDateTime(sub.submitted_at))}${sub.late ? " · LATE" : ""} · Version ${sub.version}`;
+      if (!sub) continue;
       const content = await contentHtml(sub);
-      parts.push(`<h3>${escapeHtml(cat)} — ${escapeHtml(formatLabel(sub))}</h3><p><em>${meta}</em></p>${content}`);
+      parts.push(cats.length > 1 ? `<h3>${escapeHtml(cat)}</h3>${content}` : content);
     }
-    sections.push(`<div style="page-break-before: always"><h2>${escapeHtml(subject.class_label)} — ${escapeHtml(subject.subject_name)}</h2>${parts.join("")}</div>`);
+    if (parts.length) sections.push(`<div style="page-break-before: always"><h2>${escapeHtml(subject.class_label)} \u2014 ${escapeHtml(subject.subject_name)}</h2>${parts.join("")}</div>`);
   }
-  const noSections = sections.length ? sections.join("") : `<div style="page-break-before: always"><h2>No submissions</h2><p>No teacher submissions have been recorded for this group yet.</p></div>`;
-
+  const body = sections.length ? sections.join("") : `<p>No questions submitted yet.</p>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body>
   <div style="text-align:center">
     <p style="letter-spacing:2px;font-size:10pt">WAY TO SUCCESS STANDARD SCHOOLS</p>
-    <h1 style="font-size:24pt;margin:6px 0">Examination Collation</h1>
-    <h2 style="font-size:15pt;margin:4px 0">${escapeHtml(title)}</h2>
-    <p style="font-size:12pt">${escapeHtml(data.academic_session)} · ${escapeHtml(data.term)}</p>
-    <p style="font-size:9pt">Generated ${escapeHtml(generated)} (Africa/Lagos)</p>
+    <h1 style="font-size:20pt;margin:6px 0">${escapeHtml(title)}</h1>
+    <p style="font-size:12pt">${escapeHtml(data.academic_session)} \u00b7 ${escapeHtml(data.term)}</p>
   </div>
-  <p><strong>Summary:</strong> ${subjects.length} subject slots · ${groupSubs.length} submissions · ${groupMissing.length} missing · ${groupPdf.length} PDF-only · ${groupLate.length} late.</p>
-  <h2>Index of subjects and teachers</h2>
-  <table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:8pt"><thead><tr>${headerCells}</tr></thead><tbody>${indexRows || `<tr><td colspan="${3 + cats.length}">No subjects in this level.</td></tr>`}</tbody></table>
-  ${groupPdf.length ? `<p style="font-size:8pt"><strong>PDF — print separately:</strong> ${escapeHtml(groupPdf.map((p) => `${p.class_label} ${p.subject_name} ${p.category} (${p.file_name || "PDF"})`).join("; "))}</p>` : ""}
-  ${noSections}
+  ${body}
   </body></html>`;
 }
 
@@ -237,24 +194,11 @@ export async function buildCollationZip(data: ExamData) {
     }
   }
   const readme = [
-    "WAY TO SUCCESS STANDARD SCHOOLS — EXAMINATION COLLATION",
-    `${data.academic_session} · ${data.term}`,
+    "WAY TO SUCCESS STANDARD SCHOOLS \u2014 EXAMINATION COLLATION",
+    `${data.academic_session} \u00b7 ${data.term}`,
     "",
-    `Generated: ${formatLagosDateTime(new Date().toISOString())} (Africa/Lagos)`,
-    "Rule: Creche to Primary 5 submit Exam questions only (no Primary CA document). JSS 1 to SS 3 keep CA1, CA2 and Exam.",
     `Documents: ${included.join(", ")}`,
-    "",
-    `Missing submissions: ${model.missing.length}`,
-    `PDF-only (print separately): ${model.pdfOnly.length}`,
-    `Late submissions: ${model.late.length}`,
-    `No teacher allocated (subject slots): ${model.unallocated.length}`,
-    "",
-    model.pdfOnly.length ? "PDF — print separately:" : "",
-    ...model.pdfOnly.map((p) => `- ${p.class_label} — ${p.subject_name} — ${p.category} — ${p.teacher_name || ""} — ${p.file_name || "PDF"}`),
-    "",
-    model.late.length ? "Late submissions:" : "",
-    ...model.late.map((p) => `- ${p.class_label} — ${p.subject_name} — ${p.category} — ${p.teacher_name || ""}`),
-  ].filter(Boolean).join("\n");
+  ].join("\n");
   zip.file("00-Collation-README.txt", readme);
   const content = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
   const safeSession = data.academic_session.replace(/[^0-9A-Za-z]+/g, "-");

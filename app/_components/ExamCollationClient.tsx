@@ -557,7 +557,7 @@ export function ExamCollationClient() {
       const result = await manageAction(action, payload);
       if (!result?.ok) { setVetError(errorText(result?.code)); return; }
       setVet(null); setVetNote(""); setDetail(null);
-      notify(kind === "vetted" ? "Approved (vetted)." : kind === "returned" ? "Returned to the teacher with your reason." : "Unlocked for replacement.");
+      notify(kind === "vetted" ? "Approved (vetted)." : kind === "returned" ? "Rejected and returned to the teacher with your reason." : "Unlocked for replacement.");
       await loadDashboard();
       if (me) await loadMe();
     } catch (error) {
@@ -1216,7 +1216,7 @@ export function ExamCollationClient() {
                           })}
                         </div>
                       )}
-                      {canManage && <p className="ex-muted" style={{ marginTop: 10 }}>Management only: tap a submitted cell to view the question contents, then Approve (vet), Return with a reason, or Unlock after the deadline.</p>}
+                      {canManage && <p className="ex-muted" style={{ marginTop: 10 }}>Management only: tap a submitted cell to view the question contents, then Approve (vet), Reject (return with a reason), Delete, or Unlock after the deadline.</p>}
                     </section>
                   </>
                 )}
@@ -1575,7 +1575,7 @@ export function ExamCollationClient() {
                   </section>
                 )}
                 <div className="ex-field">
-                  <label htmlFor="examVetNote">Reason / note (required when returning for correction)</label>
+                  <label htmlFor="examVetNote">Reason / note (required when rejecting or deleting)</label>
                   <textarea id="examVetNote" style={{ minHeight: 100 }} value={vetNote} onChange={(event) => setVetNote(event.target.value)} placeholder="Example: Question 4 repeats Question 2. Correct and resubmit." />
                 </div>
                 {vetError && <div className="ex-error" role="alert">{vetError}</div>}
@@ -1586,7 +1586,7 @@ export function ExamCollationClient() {
                 )}
                 <button type="button" className="sp-btn sp-btn-ghost" disabled={Boolean(vetBusy)} onClick={() => { setVet(null); setDetail(null); }}>Cancel</button>
                 <button type="button" className="sp-btn sp-btn-ghost" disabled={Boolean(vetBusy)} onClick={() => void vetAction("unlock")}><Lock size={14} aria-hidden /> Unlock</button>
-                <button type="button" className="sp-btn sp-btn-danger" disabled={Boolean(vetBusy)} onClick={() => void vetAction("returned")}><AlertCircle size={14} aria-hidden /> {vetBusy === "returned" ? "Returning…" : "Return with reason"}</button>
+                <button type="button" className="sp-btn sp-btn-danger" disabled={Boolean(vetBusy)} onClick={() => void vetAction("returned")}><AlertCircle size={14} aria-hidden /> {vetBusy === "returned" ? "Rejecting…" : "Reject (return with reason)"}</button>
                 <button type="button" className="sp-btn sp-btn-primary" disabled={Boolean(vetBusy)} onClick={() => void vetAction("vetted")}><CheckCircle2 size={14} aria-hidden /> {vetBusy === "vetted" ? "Approving…" : "Approve (Vet)"}</button>
               </div>
             </>
