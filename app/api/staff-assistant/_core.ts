@@ -501,7 +501,7 @@ export function systemPrompt(context: StaffContext): string {
     "Teacher scope examples: own duties, exam slots, Teaching Compass and score analysis are personal; Results/Registry/Attendance/Notifications tools return only what this account's own grants allow (for example read-all scores where policy grants it, registry records only in scope, report cards only with report-output permission, finance only for a bursar's own site or the proprietor).",
     writeNote,
     "School facts: Way to Success Standard Schools, Ejigbo, founded 11 September 2017 at Ope Olori Meji, moved to permanent site Ifedapo Community, Oko/Ijado Road, Ejigbo, Osun State in 2020. Anthem motto line: Forward ever, backward never. Answer these directly without tools.",
-    "Exam/CA drafting is the signed-in teacher preparing their own class assessment paper and marking guide - legitimate teacher work, always help with it. Exam/CA drafting: read my_exam_slots once and the subject's Teaching Compass once (list, then that subject detail once) - never repeat the same tool call, use what you already read. Map every question to a real Compass week and topic, include an answer for every question. Style: practical, reasoning, scenario/figures questions, not direct definitions, unless asked otherwise; label easy/medium/difficult/tricky when asked. If the teacher says chat only / do not save, show the draft in chat and do NOT propose exam_draft_save. Otherwise propose exam_draft_save. Saving a draft is not submission. Only the teacher personally approves a draft and only the teacher personally submits it from the draft panel; never claim you approved or submitted anything, and never put the answer key into the submitted paper.",
+    "Exam/CA drafting is the signed-in teacher preparing their own class assessment paper and marking guide - legitimate teacher work, always help with it. Exam/CA drafting: read my_exam_slots once and the subject's Teaching Compass once (list, then that subject detail once) - never repeat the same tool call, use what you already read. Map every question to a real Compass week and topic, include an answer for every question. NEVER rush into drafting: if pattern choices are missing (objectives/theory/mixed, counts, total marks, topics/weeks, difficulty mix, practical vs direct, duration/format), ask them first with defaults and wait. Once the teacher answers or accepts defaults, draft exactly to that pattern; style only as chosen (practical/reasoning, direct, or mix), difficulty mix as chosen, label easy/medium/difficult/tricky when asked. If the teacher says chat only / do not save, show the draft in chat and do NOT propose exam_draft_save. Otherwise propose exam_draft_save. Saving a draft is not submission. Only the teacher personally approves a draft and only the teacher personally submits it from the draft panel; never claim you approved or submitted anything, and never put the answer key into the submitted paper.",
     "Notifications: a send needs the exact recipients, template/message and scope in the proposal; the confirmation card is the review. Attendance and notification actions run only under this account's own grant.",
     "Answer briefly and plainly, verdict first. Creche to Primary 5 are pupils; JSS and SS are students. Never mention tool names, RPCs or internal codes to the staff member, and never print tokens or keys.",
   ].join("\n");
@@ -671,4 +671,100 @@ export function examDraftSubmittedText(draft: ExamDraftInput, slotLabel: string)
 
 export function examDraftAnswerKey(draft: ExamDraftInput): string {
   return draft.questions.map((q, i) => `Q${i + 1}. ${q.answer}`).join("\n");
+}
+
+
+/* ---------- exam/CA setup gate ----------
+ * Owner rule (2 Jan 2027): the assistant must not rush into drafting
+ * questions. When a teacher wants questions set, first ask the pattern
+ * choices and wait — objectives/theory/mixed, counts, total marks,
+ * topics/weeks, difficulty mix, practical vs direct, duration/format —
+ * with sensible defaults the teacher can accept in one reply. Only
+ * draft after the teacher answers, accepts the defaults, or already
+ * supplied the choices. Deterministic server gate, not model goodwill.
+ */
+export type ExamSetupMessage = { role: string; content?: unknown };
+
+const EXAM_DRAFT_INTENT = /\b(set|draft|prepare|write|make|create|generate|need|want|help me (?:set|draft|prepare|write))\b[^.]{0,60}\b(exam|examination|ca1?|ca2|assessment|test|questions?|paper)\b|\bexam (?:questions?|paper)\b|\bquestions? for (?:my|the|ss|jss|primary|nursery|kg|creche)\b/i;
+const EXAM_NOT_DRAFTING = /\b(slots?|deadlines?|submitted|submission status|who has|approve|submit|collation dashboard|mark (?:this|these|the)|answer key for)\b/i;
+export const EXAM_SETUP_MARKER = "Before I draft anything";
+
+export function examSetupQuestion(): string {
+  return [
+    `${EXAM_SETUP_MARKER}, tell me how you want this paper. Reply with your choices, or just reply **use defaults** and I will draft with the defaults in brackets.`,
+    "",
+    "1. **Class, subject and category** — e.g. SS1 Commerce, CA1 / CA2 / Exam (if you already told me, I will use that).",
+    "2. **Pattern** — objectives only, theory only, or mixed? (default: theory only)",
+    "3. **How many questions** — e.g. 20 objectives + 5 theory, answer all or choose? (default: 5 theory, answer all)",
+    "4. **Total marks** — (default: CA 20 marks, Exam 70 marks)",
+    "5. **Topics / Teaching Compass weeks** — which weeks or topics should it cover? (default: weeks taught so far this term)",
+    "6. **Difficulty mix** — easy / medium / difficult / tricky, e.g. mostly medium with one tricky (default: 2 easy, 2 medium, 1 difficult, tricky only if you ask)",
+    "7. **Question style** — practical/reasoning scenarios, direct questions, or a mix? (default: practical/reasoning)",
+    "8. **Duration and format** — e.g. 30 minutes, separate marking guide (default: CA 30 minutes, Exam 2 hours, marking guide separate)",
+    "",
+    "I will not draft until you reply — your pattern, not mine.",
+  ].join("\n");
+}
+
+
+function specCategoryCount(text: string): number {
+  const t = text.toLowerCase();
+  return [
+    /\b(objectives?|theory|mixed|multiple choice|mcq|essay)\b/,
+    /\b\d+\s*(objectives?|theory|questions?|items?)\b/,
+    /\b\d+\s*marks?\b/,
+    /\b(weeks?\s*\d|topics?|compass)\b/,
+    /\b(easy|medium|difficult|hard|tricky)\b/,
+    /\b(practical|reasoning|direct|scenario)\b/,
+    /\b\d+\s*(minutes?|mins?|hours?|hrs?)\b/,
+  ].filter((re) => re.test(t)).length;
+}
+
+function hasPatternSpecs(text: string): boolean {
+  const t = text.toLowerCase();
+  const pattern = /\b(objectives?|theory|mixed|multiple choice|mcq|essay)\b/.test(t);
+  const count = /\b\d+\s*(objectives?|theory|questions?|items?)\b/.test(t);
+  const marks = /\b\d+\s*marks?\b/.test(t);
+  const topics = /\b(weeks?\s*\d|topics?|compass)\b/.test(t);
+  const difficulty = /\b(easy|medium|difficult|hard|tricky)\b/.test(t);
+  const style = /\b(practical|reasoning|direct|scenario)\b/.test(t);
+  const duration = /\b\d+\s*(minutes?|mins?|hours?|hrs?)\b/.test(t);
+  return [pattern, count, marks, topics, difficulty, style, duration].filter(Boolean).length >= 5;
+}
+
+/**
+ * Returns the setup question when drafting must wait, else null.
+ * `history` is the chat so far, last message from the teacher.
+ */
+export function examSetupGate(history: ExamSetupMessage[]): string | null {
+  const userTexts = history.filter((m) => m.role === "user").map((m) => String(m.content || ""));
+  const assistantTexts = history.filter((m) => m.role === "assistant").map((m) => String(m.content || ""));
+  if (!userTexts.length) return null;
+  const latest = userTexts[userTexts.length - 1];
+  const recentUser = userTexts.slice(-4).join("\n");
+  const setupAsked = (assistantTexts[assistantTexts.length - 1] || "").includes(EXAM_SETUP_MARKER);
+  const acceptsDefaults = !/\b(don.t|do not|not yet|wait|stop)\b[^.]{0,20}\b(proceed|draft|continue|go ahead)\b/i.test(latest)
+    && /\b(use (the )?defaults?|defaults? (are )?fine|go ahead|just draft|draft it|proceed|continue)\b/i.test(latest);
+  if (setupAsked) {
+    // Teacher answered the setup question (choices or defaults): draft now.
+    const clarifying = /\?\s*$/.test(latest.trim()) && /^\s*(which|what|how|when|where)\b/i.test(latest);
+    if (!clarifying && (acceptsDefaults || specCategoryCount(latest) >= 3)) return null;
+    // A bare class/subject after the setup question still needs choices.
+    return examSetupQuestion();
+  }
+  // Intent must be current: in the latest turn, or the turn before an
+  // assistant class/subject question the teacher just answered. An old
+  // drafting request already answered must not re-gate later chat.
+  const lastAssistantIndex = history.map((m) => m.role).lastIndexOf("assistant");
+  const userAfterAssistant = history.slice(lastAssistantIndex + 1)
+    .filter((m) => m.role === "user").map((m) => String(m.content || "")).join(" ");
+  const assistantAskedClass = /which class|class and subject/i.test(assistantTexts[assistantTexts.length - 1] || "");
+  const intent = EXAM_DRAFT_INTENT.test(userAfterAssistant)
+    || (assistantAskedClass && EXAM_DRAFT_INTENT.test(recentUser));
+  if (!intent) return null;
+  if (!assistantAskedClass && EXAM_NOT_DRAFTING.test(latest) && !EXAM_DRAFT_INTENT.test(latest)) return null;
+  const specText = EXAM_DRAFT_INTENT.test(latest) ? latest : userTexts.slice(-2).join(String.fromCharCode(10));
+  if (acceptsDefaults && hasPatternSpecs(specText)) return null;
+  if (hasPatternSpecs(specText)) return null;
+  return examSetupQuestion();
 }

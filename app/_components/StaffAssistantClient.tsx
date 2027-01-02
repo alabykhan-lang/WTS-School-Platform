@@ -8,6 +8,8 @@ import { useVisualViewport } from "./useVisualViewport";
 import { Archive, ArchiveRestore, Ellipsis, FileText, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useChats } from "./useChats";
+import { AssistantMarkdown } from "./AssistantMarkdown";
+import { isCoarsePointer, shouldSendOnEnter, submittedByButton } from "./composerKeys";
 import styles from "./StaffChats.module.css";
 
 type Policy = { enabled: boolean; reads_enabled: boolean; writes_enabled: boolean; daily_cap: number };
@@ -612,7 +614,7 @@ export function StaffAssistantClient({
                   : <span key={a.id} className="assistant-attachment-chip"><FileText size={15} aria-hidden /><span>{a.file.name}</span></span>)}
               </div>
             )}
-            <p>{message.content}</p>
+            <AssistantMarkdown content={message.content} />
             {message.approval && <div className="sa-approval"><strong>Confirm before saving</strong><span>{message.approval.summary || message.approval.label}</span><div>
               <button type="button" className="sa-btn" disabled={busy} onClick={() => void confirm(index, message.approval as Approval)}>Confirm and save</button>
               <button type="button" className="sa-btn sa-btn-ghost" disabled={busy} onClick={() => finishApproval(index, "Cancelled. Nothing was saved.")}>Cancel</button>
@@ -624,7 +626,7 @@ export function StaffAssistantClient({
         </div>
         {error && <p className="assistant-inline-error" role="alert">{error}</p>}
         {disabled ? <p className="assistant-inline-error" role="alert">{friendly(policy && !policy.enabled ? "STAFF_ASSISTANT_DISABLED" : "STAFF_ASSISTANT_READS_DISABLED")}</p> : (
-          <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); void send(input); }}>
+          <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); if (submittedByButton(event)) void send(input); }}>
             {attachments.length > 0 && (
               <div className="assistant-attachment-chips">
                 {attachments.map((a) => (
@@ -646,7 +648,7 @@ export function StaffAssistantClient({
                 void pickFiles(files).finally(() => setPreparing(false));
               }} />
               <button type="button" disabled={locked} className="assistant-attach-button" aria-label="Attach images or files" onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
-              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void send(input); } }} />
+              <textarea id="assistant-chat-input" aria-label="Message your assistant" value={input} rows={1} maxLength={4000} placeholder="Write a message…" onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode, coarsePointer: isCoarsePointer() })) { event.preventDefault(); void send(input); } }} />
               <button type="submit" disabled={locked || (!input.trim() && !attachments.length)} aria-label="Send message">Send</button>
             </div>
           </form>
@@ -748,7 +750,7 @@ export function StaffAssistantClient({
         )}
         {messages.map((message, index) => (
           <div key={index} className={`sa-msg sa-msg-${message.role}`}>
-            <p>{message.content}</p>
+            <AssistantMarkdown content={message.content} />
             {message.approval && (
               <div className="sa-approval">
                 <strong>Confirm before saving</strong>
@@ -777,12 +779,12 @@ export function StaffAssistantClient({
       {disabled ? (
         <p className="sa-card" role="alert">{friendly(policy && !policy.enabled ? "STAFF_ASSISTANT_DISABLED" : "STAFF_ASSISTANT_READS_DISABLED")}</p>
       ) : (
-        <form className="sa-composer" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
+        <form className="sa-composer" onSubmit={(e) => { e.preventDefault(); if (submittedByButton(e)) void send(input); }}>
           <label className="sr-only" htmlFor="sa-input">Message your assistant</label>
           <textarea id="sa-input" value={input} rows={2} maxLength={4000}
             placeholder="Ask anything, or about your classes, scores, finance or exam drafts…"
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); void send(input); } }} />
+            onKeyDown={(e) => { if (shouldSendOnEnter({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode, coarsePointer: isCoarsePointer() })) { e.preventDefault(); void send(input); } }} />
           <button type="submit" className="sa-btn" disabled={busy || !input.trim()}>Send</button>
         </form>
       )}

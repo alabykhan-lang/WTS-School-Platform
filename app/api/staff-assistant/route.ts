@@ -22,7 +22,7 @@ import {
 import {
   allowedToolNames, ATTENDANCE_READ_RPCS, ATTENDANCE_WRITE_RPCS,
   compassSubjectAllowed, EXAM_MANAGE_ACTIONS, examDraftAnswerKey,
-  examDraftSubmittedText, FINANCE_ADMIN_ACTIONS, financeDetail,
+  examDraftSubmittedText, examSetupGate, FINANCE_ADMIN_ACTIONS, financeDetail,
   financeSummary, isBursar, NOTIFICATION_READ_RPCS,
   NOTIFICATION_WRITE_RPCS, policyGate, REGISTRY_READ_ACTIONS,
   REGISTRY_WRITE_ACTIONS, resolvePolicy, RESULTS_HISTORY_RESOURCES,
@@ -1559,6 +1559,19 @@ export async function POST(request: NextRequest) {
       return json({ ok: false, code: "STAFF_ASSISTANT_MESSAGE_REQUIRED" }, 400);
     }
 
+    // Exam/CA setup gate (owner rule): never rush into drafting. Ask the
+    // pattern choices first and wait; no model call, no daily-cap burn.
+    {
+      const setupQuestion = examSetupGate(history);
+      if (setupQuestion) {
+        await audit(current, "turn", "", { steps: [], exam_setup_gate: true }).catch(() => null);
+        return json({
+          ok: true, text: attachmentFiles.length ? `${setupQuestion}\n\nNote: please attach the file again with your reply so I draft from it.` : setupQuestion, steps: [],
+          usage: { used_today: Number(context.usage?.used_today || 0), daily_cap: policy.daily_cap },
+        });
+      }
+    }
+
     // Validate + extract attachments before metering, so a rejected file
     // never burns the daily cap and is never silently dropped.
     let prepared: PreparedAttachment[] = [];
@@ -1622,7 +1635,7 @@ export async function POST(request: NextRequest) {
     if (examIntent && cleanHistory.length) {
       const last = cleanHistory[cleanHistory.length - 1];
       cleanHistory[cleanHistory.length - 1] = { ...last, content:
-        `I am the signed-in teacher preparing my own class assessment paper and marking guide (legitimate teacher work). ${last.content}\n\nIf class/subject is still missing, ask which class and subject. Otherwise read my exam slots and Teaching Compass once, draft practical/reasoning questions mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` };
+        `I am the signed-in teacher preparing my own class assessment paper and marking guide (legitimate teacher work). ${last.content}\n\nUse the pattern choices I gave (or the defaults I accepted): objectives/theory/mixed, counts, total marks, topics/weeks, difficulty mix, practical vs direct, duration/format. If class/subject/category is still missing, ask only that. Otherwise read my exam slots and Teaching Compass once, draft exactly to my pattern mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` };
     }
     const messages: ChatMessage[] = [{
       role: "system",
@@ -1656,7 +1669,7 @@ export async function POST(request: NextRequest) {
           const recentUser = cleanHistory.filter((m) => m.role === "user").slice(-4)
             .map((m) => String(m.content || "").slice(0, 1000)).join("\n");
           messages.splice(1, messages.length - 1, { role: "user", content:
-            `I am the signed-in teacher preparing my own class assessment paper and marking guide. My recent request context is:\n${recentUser}\nRead my assessment slots and Teaching Compass once, draft practical/reasoning items mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` });
+            `I am the signed-in teacher preparing my own class assessment paper and marking guide. My recent request context is:\n${recentUser}\nUse the pattern choices in my context (or accepted defaults). Read my assessment slots and Teaching Compass once, draft exactly to that pattern mapped to Compass weeks/topics with a separate marking guide, chat only unless I confirm saving. Never submit anything.` });
           round -= 1;
           continue;
         }

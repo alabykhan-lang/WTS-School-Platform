@@ -2,6 +2,8 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useChats } from "./useChats";
+import { AssistantMarkdown } from "./AssistantMarkdown";
+import { isCoarsePointer, shouldSendOnEnter, submittedByButton } from "./composerKeys";
 import { Pencil, Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useVisualViewport } from "./useVisualViewport";
 import { ModelConfigPanel } from "./ModelConfigPanel";
@@ -212,41 +214,6 @@ function readStored(key: string, config: AssistantConfig): Stored {
   } catch {
     return fallback;
   }
-}
-
-function renderInline(text: string) {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={index}>{part.slice(1, -1)}</code>;
-    return <span key={index}>{part}</span>;
-  });
-}
-
-function splitCells(line: string) {
-  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
-}
-
-function renderBlocks(content: string) {
-  const lines = content.split("\n");
-  const blocks: React.ReactNode[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (/^\s*\|/.test(line)) {
-      const rows: string[][] = [];
-      while (index < lines.length && /^\s*\|/.test(lines[index])) { rows.push(splitCells(lines[index])); index += 1; }
-      const body = rows.filter((row) => !row.every((cell) => /^:?-{2,}:?$/.test(cell)));
-      const [head, ...rest] = body;
-      if (head) {
-        blocks.push(<div className="assistantTableWrap" key={`w${index}`}><table className="assistantTable" key={`t${index}`}><thead><tr>{head.map((cell, cellIndex) => <th key={cellIndex}>{renderInline(cell)}</th>)}</tr></thead><tbody>{rest.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{renderInline(cell)}</td>)}</tr>)}</tbody></table></div>);
-      }
-      continue;
-    }
-    if (!line.trim() || /^---+$/.test(line.trim())) { index += 1; continue; }
-    blocks.push(<p key={`p${index}`}>{renderInline(line)}</p>);
-    index += 1;
-  }
-  return blocks;
 }
 
 export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
@@ -1120,6 +1087,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
 
   async function send(event?: FormEvent, prompt?: string) {
     event?.preventDefault();
+    if (event && !prompt && !submittedByButton(event)) return;
     const typed = (prompt || draft).trim();
     if (!typed && !pending.length) return;
     if (busy || reading || !activeThread) return;
@@ -1876,7 +1844,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
                     <span className="assistantSheetThumb">{attachIcon(file.kind)}{file.preview && <img src={file.preview} alt=""/>}</span><span className="assistantSheetName">{file.name}</span>
                   </span>)}
                 </div>}
-                {renderBlocks(message.content)}
+                <AssistantMarkdown content={message.content} />
               </div>
               {message.role === "user" && <div className="assistantWho">You</div>}
             </article>
@@ -1927,7 +1895,7 @@ export function ProprietorAssistant({ build = "dev" }: { build?: string }) {
         <textarea ref={draftRef} value={draft} rows={3} aria-label="Message" placeholder="Message the assistant…"
           onChange={(event) => setDraft(event.target.value)}
           onInput={(event) => { const el = event.currentTarget; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; }}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }}/>
+          onKeyDown={(event) => { if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode, coarsePointer: isCoarsePointer() })) { event.preventDefault(); void send(); } }}/>
         <div className="assistantComposerFoot">
           <div className="assistantAttachWrap">
             <button type="button" className={`assistantAttach${attaching ? " busy" : ""}`} onClick={() => setAttachMenu((open) => !open)} disabled={busy || reading} aria-label="Attach" aria-haspopup="menu" aria-expanded={attachMenu}>
